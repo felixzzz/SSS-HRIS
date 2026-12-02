@@ -1,0 +1,91 @@
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
+import { handleApiError, jsonError, jsonOk } from '@/lib/api';
+import {
+  calculateDistanceMeters,
+  getJakartaDateString,
+  getJakartaWorkDate,
+} from '@/lib/geofence';
+import { uploadSelfieToStorage } from '@/lib/storage';
+
+const checkOutSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  selfie: z
+    .string()
+    .min(50, 'Foto selfie wajib diambil')
+    .max(750_000, 'Ukuran foto selfie terlalu besar (maks ~500KB)')
+    .refine((val) => val.startsWith('data:image/'), 'Format foto selfie tidak valid'),
+  notes: z.string().max(300).optional(),
+});
+
+export async function POST(req: NextRequest) {
+  try {
+    const session = await requireAuth();
+    if (!session.employeeId) {
+      return jsonError('Akun ini belum terhubung ke data karyawan', 400);
+    }
+
+    const body = checkOutSchema.parse(await req.json());
+    const now = new Date();
+    const workDate = getJakartaWorkDate(now);
+
+    const log = await prisma.attendanceLog.findUnique({
+      where: {
+        employeeId_workDate: {
+          employeeId: session.employeeId,
+          workDate,
+        },
+      },
+      include: {
+        employee: { include: { workLocation: true } },
+      },
+    });
+
+    if (!log) {
+      return jsonError('Anda belum melakukan Check-In hari ini', 400);
+    }
+    if (log.checkOutAt) {
+      return jsonError('Anda sudah melakukan Check-Out hari ini', 409);
+    }
+
+    let distanceMeters: number | null = null;
+    if (log.employee.workLocation) {
+      distanceMeters = calculateDistanceMeters(
+        body.latitude,
+        body.longitude,
+        log.employee.workLocation.latitude,
+        log.employee.workLocation.longitude
+      );
+    }
+
+    const workDurationMinutes = Math.max(
+      0,
+      Math.round((now.getTime() - log.checkInAt.getTime()) / 60000)
+    );
+
+    const selfieKey = await uploadSelfieToStorage(
+      `selfies/${log.employeeId}/${getJakartaDateString(now)}-check-out.jpg`,
+      body.selfie
+    );
+
+    const updated = await prisma.attendanceLog.update({
+      where: { id: log.id },
+      data: {
+        checkOutAt: now,
+        checkOutLat: body.latitude,
+        checkOutLng: body.longitude,
+        checkOutDistanceMeters: distanceMeters,
+        checkOutSelfie: selfieKey,
+        workDurationMinutes,
+        notes: body.notes ? (log.notes ? `${log.notes} | ${body.notes}` : body.notes) : log.notes,
+      },
+    });
+
+    return jsonOk(updated);
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

@@ -1,0 +1,236 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { Download, Eye, MapPin, X } from 'lucide-react';
+import { formatDateID, formatTimeID } from '@/lib/format';
+
+interface AttendanceRow {
+  id: string;
+  workDate: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  checkInLat: number;
+  checkInLng: number;
+  checkInDistanceMeters: number | null;
+  checkInSelfie: string;
+  checkOutSelfie: string | null;
+  status: string;
+  lateMinutes: number;
+  workDurationMinutes: number;
+  notes: string | null;
+  employee: {
+    nik: string;
+    fullName: string;
+    position: string;
+    department: { name: string };
+  };
+  checkInLocation: { name: string } | null;
+}
+
+export function AttendanceMonitorClient() {
+  const [logs, setLogs] = useState<AttendanceRow[]>([]);
+  const [from, setFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [previewLog, setPreviewLog] = useState<AttendanceRow | null>(null);
+
+  const loadLogs = useCallback(async () => {
+    const res = await fetch(`/api/attendance?from=${from}&to=${to}`);
+    if (res.ok) {
+      const j = await res.json();
+      setLogs(j.data ?? []);
+    }
+  }, [from, to]);
+
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Monitoring Absensi</h1>
+          <p className="text-sm text-slate-500">
+            Pantau kehadiran real-time, koordinat GPS, dan foto selfie karyawan
+          </p>
+        </div>
+        <a
+          href={`/api/attendance?from=${from}&to=${to}&format=csv`}
+          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 w-fit"
+        >
+          <Download className="h-4 w-4" />
+          Export CSV
+        </a>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <label className="block text-xs font-medium text-slate-600 mb-1">
+            Dari Tanggal
+          </label>
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-600 mb-1">
+            Sampai Tanggal
+          </label>
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+          />
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <tr>
+                <th className="px-4 py-3">Tanggal</th>
+                <th className="px-4 py-3">Karyawan</th>
+                <th className="px-4 py-3">Check-In</th>
+                <th className="px-4 py-3">Check-Out</th>
+                <th className="px-4 py-3">Lokasi / Jarak</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Selfie</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {logs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Tidak ada data absensi pada rentang tanggal ini
+                  </td>
+                </tr>
+              ) : (
+                logs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {formatDateID(log.workDate)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-900">
+                        {log.employee.fullName}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {log.employee.nik} • {log.employee.department.name}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {formatTimeID(log.checkInAt)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {log.checkOutAt ? formatTimeID(log.checkOutAt) : '-'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      <span className="flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                        {log.checkInLocation?.name ?? (log.status === 'WFA' ? 'WFA' : 'GPS')}
+                        {log.checkInDistanceMeters !== null
+                          ? ` (${log.checkInDistanceMeters}m)`
+                          : ''}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          log.status === 'ON_TIME'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : log.status === 'WFA'
+                              ? 'bg-sky-100 text-sky-700'
+                              : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {log.status}
+                        {log.lateMinutes > 0 ? ` (${log.lateMinutes}m)` : ''}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewLog(log)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Lihat
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Selfie Modal */}
+      {previewLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  {previewLog.employee.fullName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {formatDateID(previewLog.workDate)} • Lat:{' '}
+                  {previewLog.checkInLat.toFixed(5)}, Lng:{' '}
+                  {previewLog.checkInLng.toFixed(5)}
+                </p>
+              </div>
+              <button
+                onClick={() => setPreviewLog(null)}
+                className="rounded-lg p-1 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <p className="text-xs font-medium text-slate-600 mb-1">
+                  Selfie Check-In ({formatTimeID(previewLog.checkInAt)})
+                </p>
+                <img
+                  src={previewLog.checkInSelfie}
+                  alt="Selfie Check-In"
+                  className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
+                />
+              </div>
+              {previewLog.checkOutSelfie && (
+                <div>
+                  <p className="text-xs font-medium text-slate-600 mb-1">
+                    Selfie Check-Out (
+                    {previewLog.checkOutAt ? formatTimeID(previewLog.checkOutAt) : '-'})
+                  </p>
+                  <img
+                    src={previewLog.checkOutSelfie}
+                    alt="Selfie Check-Out"
+                    className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
+                  />
+                </div>
+              )}
+            </div>
+            {previewLog.notes && (
+              <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg">
+                Catatan: {previewLog.notes}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

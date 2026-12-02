@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  PROBATION
+  RESIGNED
+}
+
+enum LatePenaltyType {
+  NONE
+  FLAT_PER_LATE
+  DEDUCT_DAILY_ALLOWANCE
+}
+
+enum AttendanceStatus {
+  ON_TIME
+  LATE
+  WFA
+  ABSENT
+}
+
+enum OvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PayrollStatus {
+  DRAFT
+  FINALIZED
+  PAID
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  role         UserRole  @default(EMPLOYEE)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee     Employee?
+  auditLogs    AuditLog[]
+}
+
+model Department {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  employees Employee[]
+}
+
+model WorkLocation {
+  id           String          @id @default(cuid())
+  name         String
+  address      String
+  latitude     Float
+  longitude    Float
+  radiusMeters Int             @default(100)
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  employees    Employee[]
+  checkIns     AttendanceLog[]
+}
+
+model WorkSchedule {
+  id                 String          @id @default(cuid())
+  name               String
+  workDays           String          @default("1,2,3,4,5") // 1=Mon .. 7=Sun
+  startTime          String          @default("08:00")     // HH:mm (24h, Asia/Jakarta)
+  endTime            String          @default("17:00")     // HH:mm (24h, Asia/Jakarta)
+  gracePeriodMinutes Int             @default(15)
+  latePenaltyType    LatePenaltyType @default(FLAT_PER_LATE)
+  latePenaltyAmount  Int             @default(25000)       // IDR per late occurrence if FLAT_PER_LATE
+  isDefault          Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  employees          Employee[]
+}
+
+model Employee {
+  id                      String           @id @default(cuid())
+  userId                  String           @unique
+  nik                     String           @unique
+  fullName                String
+  phone                   String?
+  position                String
+  joinDate                DateTime         @db.Date
+  employmentStatus        EmploymentStatus @default(ACTIVE)
+  departmentId            String
+  workLocationId          String?
+  workScheduleId          String?
+  managerId               String?
+  allowWfa                Boolean          @default(false)
+
+  // Payroll components (in IDR, no tax)
+  baseSalary              Int              @default(0)
+  fixedAllowance          Int              @default(0)
+  dailyMealAllowance      Int              @default(0)
+  dailyTransportAllowance Int              @default(0)
+  overtimeHourlyRate      Int              @default(0)
+
+  // Bank info for payslip
+  bankName                String?
+  bankAccountNumber       String?
+  bankAccountHolder       String?
+
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  user                    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department              Department       @relation(fields: [departmentId], references: [id])
+  workLocation            WorkLocation?    @relation(fields: [workLocationId], references: [id])
+  workSchedule            WorkSchedule?    @relation(fields: [workScheduleId], references: [id])
+  manager                 Employee?        @relation("EmployeeManager", fields: [managerId], references: [id])
+  subordinates            Employee[]       @relation("EmployeeManager")
+
+  attendanceLogs          AttendanceLog[]
+  overtimeRequests        OvertimeRequest[] @relation("OvertimeEmployee")
+  reviewedOvertimes       OvertimeRequest[] @relation("OvertimeReviewer")
+  payrollItems            PayrollItem[]
+
+  @@index([departmentId])
+  @@index([managerId])
+}
+
+model AttendanceLog {
+  id                     String           @id @default(cuid())
+  employeeId             String
+  workDate               DateTime         @db.Date
+  checkInAt              DateTime
+  checkInLat             Float
+  checkInLng             Float
+  checkInDistanceMeters  Int?
+  checkInSelfie          String           @db.Text
+  checkInLocationId      String?
+
+  checkOutAt             DateTime?
+  checkOutLat            Float?
+  checkOutLng            Float?
+  checkOutDistanceMeters Int?
+  checkOutSelfie         String?          @db.Text
+
+  status                 AttendanceStatus @default(ON_TIME)
+  lateMinutes            Int              @default(0)
+  workDurationMinutes    Int              @default(0)
+  notes                  String?
+
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  employee               Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  checkInLocation        WorkLocation?    @relation(fields: [checkInLocationId], references: [id])
+
+  @@unique([employeeId, workDate])
+  @@index([workDate])
+  @@index([status])
+}
+
+model OvertimeRequest {
+  id              String         @id @default(cuid())
+  employeeId      String
+  overtimeDate    DateTime       @db.Date
+  startTime       String         // HH:mm
+  endTime         String         // HH:mm
+  durationMinutes Int
+  reason          String
+  status          OvertimeStatus @default(PENDING)
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNotes     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee        Employee       @relation("OvertimeEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy      Employee?      @relation("OvertimeReviewer", fields: [reviewedById], references: [id])
+
+  @@index([employeeId, overtimeDate])
+  @@index([status])
+}
+
+model PayrollPeriod {
+  id          String        @id @default(cuid())
+  name        String        @unique
+  startDate   DateTime      @db.Date
+  endDate     DateTime      @db.Date
+  status      PayrollStatus @default(DRAFT)
+  finalizedAt DateTime?
+  paidAt      DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  items       PayrollItem[]
+}
+
+model PayrollItem {
+  id                      String        @id @default(cuid())
+  periodId                String
+  employeeId              String
+  presentDaysCount        Int           @default(0)
+  lateDaysCount           Int           @default(0)
+  totalLateMinutes        Int           @default(0)
+  approvedOvertimeMinutes Int           @default(0)
+
+  baseSalary              Int           @default(0)
+  fixedAllowance          Int           @default(0)
+  dailyAllowanceTotal     Int           @default(0)
+  overtimePay             Int           @default(0)
+  lateDeduction           Int           @default(0)
+  otherAdjustment         Int           @default(0)
+  adjustmentNotes         String?
+  netSalary               Int           @default(0)
+
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  period                  PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  employee                Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, employeeId])
+  @@index([employeeId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
