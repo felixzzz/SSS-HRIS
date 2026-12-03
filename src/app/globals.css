@@ -5,6 +5,12 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html,
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @media print {
   .no-print {
     display: none !important;

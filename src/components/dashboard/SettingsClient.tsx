@@ -222,7 +222,7 @@ export function SettingsClient() {
               placeholder="Alamat lengkap"
               className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <input
                 type="number"
                 step="any"

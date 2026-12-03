@@ -8,13 +8,14 @@ import {
   Building2,
   CalendarClock,
   Clock,
+  Download,
   LogOut,
   MapPin,
   Users,
   Wallet,
   UserCheck,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 interface AppShellProps {
   user: {
@@ -25,10 +26,30 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+function subscribeNoop() {
+  return () => {};
+}
+
+function getStandaloneSnapshot(): boolean {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 export function AppShell({ user, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
+  const isStandalone = useSyncExternalStore(
+    subscribeNoop,
+    getStandaloneSnapshot,
+    () => true
+  );
+
+  function openInstallPrompt() {
+    window.dispatchEvent(new Event('sss-open-install-prompt'));
+  }
 
   const isAdmin = user.role === 'ADMIN';
   const isManagerOrAdmin = user.role === 'ADMIN' || user.role === 'MANAGER';
@@ -117,24 +138,37 @@ export function AppShell({ user, children }: AppShellProps) {
       </aside>
 
       {/* Mobile Header */}
-      <header className="no-print flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
+      <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 md:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
             <Building2 className="h-4 w-4" />
           </div>
-          <div>
-            <p className="text-sm font-bold text-slate-900">PT SSS HRIS</p>
-            <p className="text-[11px] text-slate-500">{user.fullName}</p>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-slate-900 truncate">PT SSS HRIS</p>
+            <p className="text-[11px] text-slate-500 truncate">{user.fullName}</p>
           </div>
         </div>
-        <button
-          onClick={handleLogout}
-          disabled={loggingOut}
-          className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"
-          title="Keluar"
-        >
-          <LogOut className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={openInstallPrompt}
+              className="flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              title="Install ke HP"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install</span>
+            </button>
+          )}
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"
+            title="Keluar"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       {/* Mobile Nav Bar */}
@@ -161,7 +195,7 @@ export function AppShell({ user, children }: AppShellProps) {
       </nav>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">
+      <main className="flex-1 p-4 pb-24 md:p-8 md:pb-8 max-w-7xl w-full mx-auto">
         {children}
       </main>
     </div>

@@ -453,10 +453,10 @@ export function EssPortalClient({
       </div>
 
       {/* Tabs */}
-      <div className="no-print flex gap-2 border-b border-slate-200 pb-2">
+      <div className="no-print flex gap-2 overflow-x-auto border-b border-slate-200 pb-2">
         <button
           onClick={() => setTab('attendance')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'attendance'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -467,7 +467,7 @@ export function EssPortalClient({
         </button>
         <button
           onClick={() => setTab('overtime')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'overtime'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -478,7 +478,7 @@ export function EssPortalClient({
         </button>
         <button
           onClick={() => setTab('payslips')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'payslips'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -981,8 +981,8 @@ export function EssPortalClient({
 
           <div className="lg:col-span-2">
             {selectedSlip ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 md:p-8 shadow-sm space-y-6">
-                <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-sm space-y-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-200 pb-4">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
                       PT SSS — Slip Gaji Resmi
@@ -998,14 +998,14 @@ export function EssPortalClient({
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="no-print flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="no-print self-start flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     Cetak / PDF
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
                     <p className="text-slate-500">Nama / NIK</p>
                     <p className="font-semibold text-slate-900">
