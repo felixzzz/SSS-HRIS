@@ -36,12 +36,6 @@ export default function LoginPage() {
     }
   }
 
-  function fillDemo(demoEmail: string, demoPass: string) {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError('');
-  }
-
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md space-y-6">
@@ -108,35 +102,6 @@ export default function LoginPage() {
               Masuk
             </button>
           </form>
-
-          <div className="mt-6 border-t border-slate-100 pt-4">
-            <p className="text-xs font-medium text-slate-500 mb-2">
-              Akun Demo (Seed):
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo('hr@ptsss.co.id', 'Admin123!')}
-                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                HR / Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('manager@ptsss.co.id', 'Manager123!')}
-                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Manager
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('budi@ptsss.co.id', 'Karyawan123!')}
-                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Karyawan
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

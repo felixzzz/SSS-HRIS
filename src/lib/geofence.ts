@@ -27,6 +27,33 @@ export function calculateDistanceMeters(
   return Math.round(EARTH_RADIUS_METERS * c);
 }
 
+export interface SimpleWorkLocation {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}
+
+export function findNearestWorkLocation<T extends SimpleWorkLocation>(
+  lat: number,
+  lng: number,
+  locations: T[]
+): { location: T; distanceMeters: number } | null {
+  if (locations.length === 0) return null;
+  let best = locations[0];
+  let bestDist = calculateDistanceMeters(lat, lng, best.latitude, best.longitude);
+  for (let i = 1; i < locations.length; i++) {
+    const loc = locations[i];
+    const dist = calculateDistanceMeters(lat, lng, loc.latitude, loc.longitude);
+    if (dist < bestDist) {
+      best = loc;
+      bestDist = dist;
+    }
+  }
+  return { location: best, distanceMeters: bestDist };
+}
+
 /**
  * Returns YYYY-MM-DD in Asia/Jakarta (WIB) for a given Date.
  */

@@ -1,10 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { AttendanceStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import {
   calculateDistanceMeters,
+  findNearestWorkLocation,
   getJakartaDateString,
   getJakartaWorkDate,
 } from '@/lib/geofence';
@@ -52,12 +54,44 @@ export async function POST(req: NextRequest) {
     }
 
     let distanceMeters: number | null = null;
-    if (log.employee.workLocation) {
+    let radiusMeters: number | null = null;
+    if (log.employee.workLocation && log.employee.workLocation.isActive) {
       distanceMeters = calculateDistanceMeters(
         body.latitude,
         body.longitude,
         log.employee.workLocation.latitude,
         log.employee.workLocation.longitude
+      );
+      radiusMeters = log.employee.workLocation.radiusMeters;
+    } else {
+      const activeLocations = await prisma.workLocation.findMany({
+        where: { isActive: true },
+      });
+      const nearest = findNearestWorkLocation(
+        body.latitude,
+        body.longitude,
+        activeLocations
+      );
+      if (nearest) {
+        distanceMeters = nearest.distanceMeters;
+        radiusMeters = nearest.location.radiusMeters;
+      } else if (log.status !== AttendanceStatus.WFA) {
+        return jsonError(
+          'Belum ada lokasi kantor aktif untuk validasi geofencing. Hubungi Admin/HR.',
+          400
+        );
+      }
+    }
+
+    if (
+      log.status !== AttendanceStatus.WFA &&
+      distanceMeters !== null &&
+      radiusMeters !== null &&
+      distanceMeters > radiusMeters
+    ) {
+      return jsonError(
+        `Lokasi Anda (${distanceMeters}m) berada di luar radius kantor (${radiusMeters}m). Check-Out ditolak.`,
+        403
       );
     }
 

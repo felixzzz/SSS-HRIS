@@ -8,11 +8,15 @@ import {
   FileText,
   Loader2,
   MapPin,
+  Pencil,
   Printer,
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import { calculateDistanceMeters } from '@/lib/geofence';
+import {
+  calculateDistanceMeters,
+  findNearestWorkLocation,
+} from '@/lib/geofence';
 import { formatDateID, formatIDR, formatTimeID } from '@/lib/format';
 
 interface EmployeeSummary {
@@ -101,9 +105,17 @@ interface PayslipItem {
 export function EssPortalClient({
   employee,
   initialTodayLog,
+  activeLocations = [],
 }: {
   employee: EmployeeSummary | null;
   initialTodayLog: TodayLog | null;
+  activeLocations?: {
+    id: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+  }[];
 }) {
   const [tab, setTab] = useState<'attendance' | 'overtime' | 'payslips'>('attendance');
   const [todayLog, setTodayLog] = useState<TodayLog | null>(initialTodayLog);
@@ -132,6 +144,7 @@ export function EssPortalClient({
   const [selectedSlip, setSelectedSlip] = useState<PayslipItem | null>(null);
 
   // Overtime form
+  const [editingOtId, setEditingOtId] = useState<string | null>(null);
   const [otDate, setOtDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [otStart, setOtStart] = useState('17:30');
   const [otEnd, setOtEnd] = useState('19:30');
@@ -332,13 +345,32 @@ export function EssPortalClient({
     }
   }
 
+  function startEditOvertime(ot: OvertimeItem) {
+    setEditingOtId(ot.id);
+    setOtDate(ot.overtimeDate.slice(0, 10));
+    setOtStart(ot.startTime);
+    setOtEnd(ot.endTime);
+    setOtReason(ot.reason);
+    setFeedback(null);
+  }
+
+  function cancelEditOvertime() {
+    setEditingOtId(null);
+    setOtDate(new Date().toISOString().slice(0, 10));
+    setOtStart('17:30');
+    setOtEnd('19:30');
+    setOtReason('');
+  }
+
   async function handleSubmitOvertime(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/overtime', {
-        method: 'POST',
+      const url = editingOtId ? `/api/overtime/${editingOtId}` : '/api/overtime';
+      const method = editingOtId ? 'PATCH' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           overtimeDate: otDate,
@@ -349,11 +381,17 @@ export function EssPortalClient({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setFeedback({ type: 'err', msg: json.error ?? 'Gagal mengajukan lembur.' });
+        setFeedback({ type: 'err', msg: json.error ?? 'Gagal menyimpan lembur.' });
         return;
       }
-      setOtReason('');
-      setFeedback({ type: 'ok', msg: 'Pengajuan lembur dikirim ke atasan.' });
+      const wasEdit = Boolean(editingOtId);
+      cancelEditOvertime();
+      setFeedback({
+        type: 'ok',
+        msg: wasEdit
+          ? 'Pengajuan lembur berhasil diperbarui.'
+          : 'Pengajuan lembur dikirim ke atasan.',
+      });
       loadEssData();
     } finally {
       setSubmitting(false);
@@ -368,21 +406,31 @@ export function EssPortalClient({
     );
   }
 
-  const distanceMeters =
-    coords && employee.workLocation
-      ? calculateDistanceMeters(
+  const resolvedTarget = (() => {
+    if (!coords || !employee) return null;
+    if (employee.workLocation) {
+      return {
+        location: employee.workLocation,
+        distanceMeters: calculateDistanceMeters(
           coords.lat,
           coords.lng,
           employee.workLocation.latitude,
           employee.workLocation.longitude
-        )
-      : null;
+        ),
+      };
+    }
+    return findNearestWorkLocation(coords.lat, coords.lng, activeLocations);
+  })();
+
+  const targetLocation = resolvedTarget?.location ?? employee?.workLocation ?? null;
+  const distanceMeters = resolvedTarget?.distanceMeters ?? null;
 
   const withinRadius =
-    distanceMeters !== null && employee.workLocation
-      ? distanceMeters <= employee.workLocation.radiusMeters
-      : true;
+    distanceMeters !== null && targetLocation
+      ? distanceMeters <= targetLocation.radiusMeters
+      : activeLocations.length === 0;
 
+  const isEffectiveWfa = isWfaMode || todayLog?.status === 'WFA';
   const canCheckIn = !todayLog;
   const canCheckOut = Boolean(todayLog && !todayLog.checkOutAt);
 
@@ -524,18 +572,34 @@ export function EssPortalClient({
                   <p>
                     Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
                   </p>
-                  {employee.workLocation && (
-                    <p>
-                      Kantor: <strong>{employee.workLocation.name}</strong> • Jarak:{' '}
-                      <span
-                        className={`font-semibold ${
-                          withinRadius || isWfaMode ? 'text-emerald-600' : 'text-rose-600'
-                        }`}
-                      >
-                        {distanceMeters}m
-                      </span>{' '}
-                      (maks {employee.workLocation.radiusMeters}m)
-                    </p>
+                  {targetLocation ? (
+                    <>
+                      <p>
+                        Kantor: <strong>{targetLocation.name}</strong> • Jarak:{' '}
+                        <span
+                          className={`font-semibold ${
+                            withinRadius || isEffectiveWfa ? 'text-emerald-600' : 'text-rose-600'
+                          }`}
+                        >
+                          {distanceMeters}m
+                        </span>{' '}
+                        (maks {targetLocation.radiusMeters}m)
+                      </p>
+                      {!withinRadius && !isEffectiveWfa && (canCheckIn || canCheckOut) && (
+                        <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-rose-700 font-medium">
+                          Di luar radius kantor ({distanceMeters}m &gt;{' '}
+                          {targetLocation.radiusMeters}m). {canCheckIn ? 'Check-In' : 'Check-Out'}{' '}
+                          diblokir kecuali mode WFA aktif.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    !isEffectiveWfa &&
+                    (canCheckIn || canCheckOut) && (
+                      <p className="text-amber-700">
+                        Belum ada lokasi kantor aktif yang dikonfigurasi.
+                      </p>
+                    )
                   )}
                 </div>
               ) : (
@@ -647,7 +711,12 @@ export function EssPortalClient({
 
               <button
                 type="button"
-                disabled={submitting || !coords || !selfieDataUrl}
+                disabled={
+                  submitting ||
+                  !coords ||
+                  !selfieDataUrl ||
+                  (!withinRadius && !isEffectiveWfa)
+                }
                 onClick={() => handleAttendance(canCheckIn ? 'check-in' : 'check-out')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
               >
@@ -670,9 +739,20 @@ export function EssPortalClient({
             onSubmit={handleSubmitOvertime}
             className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm h-fit"
           >
-            <h2 className="text-base font-semibold text-slate-900">
-              Ajukan Lembur (Overtime)
-            </h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-900">
+                {editingOtId ? 'Edit Pengajuan Lembur' : 'Ajukan Lembur (Overtime)'}
+              </h2>
+              {editingOtId && (
+                <button
+                  type="button"
+                  onClick={cancelEditOvertime}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-700"
+                >
+                  Batal
+                </button>
+              )}
+            </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
                 Tanggal Lembur
@@ -729,7 +809,7 @@ export function EssPortalClient({
               disabled={submitting}
               className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              Kirim Pengajuan
+              {editingOtId ? 'Simpan Perubahan' : 'Kirim Pengajuan'}
             </button>
           </form>
 
@@ -747,13 +827,14 @@ export function EssPortalClient({
                       <th className="py-2 pr-3">Jam</th>
                       <th className="py-2 pr-3">Durasi</th>
                       <th className="py-2 pr-3">Alasan</th>
-                      <th className="py-2">Status</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {overtimes.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-slate-400">
+                        <td colSpan={6} className="py-6 text-center text-slate-400">
                           Belum ada pengajuan lembur
                         </td>
                       </tr>
@@ -770,7 +851,7 @@ export function EssPortalClient({
                             {(ot.durationMinutes / 60).toFixed(1)} jam
                           </td>
                           <td className="py-2.5 pr-3 max-w-xs truncate">{ot.reason}</td>
-                          <td className="py-2.5">
+                          <td className="py-2.5 pr-3">
                             <span
                               className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 ot.status === 'APPROVED'
@@ -782,6 +863,20 @@ export function EssPortalClient({
                             >
                               {ot.status}
                             </span>
+                          </td>
+                          <td className="py-2.5">
+                            {ot.status === 'PENDING' ? (
+                              <button
+                                type="button"
+                                onClick={() => startEditOvertime(ot)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">-</span>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -890,7 +985,7 @@ export function EssPortalClient({
                 <div className="flex items-start justify-between border-b border-slate-200 pb-4">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-                      PT SSS — Slip Gaji Resmi (Non-Pajak)
+                      PT SSS — Slip Gaji Resmi
                     </p>
                     <h3 className="text-xl font-bold text-slate-900 mt-1">
                       Periode {selectedSlip.period.name}

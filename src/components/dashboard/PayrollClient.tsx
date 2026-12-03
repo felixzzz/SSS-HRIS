@@ -128,7 +128,7 @@ export function PayrollClient() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">
-          Payroll Management (Non-Pajak)
+          Payroll Management
         </h1>
         <p className="text-sm text-slate-500">
           Hitung otomatis gaji pokok, tunjangan harian, lembur approved, dan potongan

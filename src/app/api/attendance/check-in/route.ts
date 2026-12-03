@@ -6,6 +6,7 @@ import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import {
   calculateDistanceMeters,
   evaluateCheckIn,
+  findNearestWorkLocation,
   getJakartaDateString,
   getJakartaWorkDate,
 } from '@/lib/geofence';
@@ -67,17 +68,40 @@ export async function POST(req: NextRequest) {
     const scheduleStartTime = defaultSchedule?.startTime ?? '08:00';
     const gracePeriodMinutes = defaultSchedule?.gracePeriodMinutes ?? 15;
 
+    let targetLocation =
+      employee.workLocation && employee.workLocation.isActive
+        ? employee.workLocation
+        : null;
     let distanceMeters: number | null = null;
     let radiusMeters: number | null = null;
 
-    if (employee.workLocation && employee.workLocation.isActive) {
+    if (targetLocation) {
       distanceMeters = calculateDistanceMeters(
         body.latitude,
         body.longitude,
-        employee.workLocation.latitude,
-        employee.workLocation.longitude
+        targetLocation.latitude,
+        targetLocation.longitude
       );
-      radiusMeters = employee.workLocation.radiusMeters;
+      radiusMeters = targetLocation.radiusMeters;
+    } else {
+      const activeLocations = await prisma.workLocation.findMany({
+        where: { isActive: true },
+      });
+      const nearest = findNearestWorkLocation(
+        body.latitude,
+        body.longitude,
+        activeLocations
+      );
+      if (nearest) {
+        targetLocation = nearest.location;
+        distanceMeters = nearest.distanceMeters;
+        radiusMeters = nearest.location.radiusMeters;
+      } else if (!body.isWfaMode) {
+        return jsonError(
+          'Belum ada lokasi kantor aktif untuk validasi geofencing. Hubungi Admin/HR.',
+          400
+        );
+      }
     }
 
     const evaluation = evaluateCheckIn({
@@ -108,7 +132,7 @@ export async function POST(req: NextRequest) {
         checkInLng: body.longitude,
         checkInDistanceMeters: distanceMeters,
         checkInSelfie: selfieKey,
-        checkInLocationId: body.isWfaMode ? null : employee.workLocationId,
+        checkInLocationId: body.isWfaMode ? null : targetLocation?.id ?? null,
         status: evaluation.status,
         lateMinutes: evaluation.lateMinutes,
         notes: body.notes ?? null,

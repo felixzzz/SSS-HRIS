@@ -23,16 +23,28 @@ export default async function EssPage() {
     : null;
 
   const today = getJakartaWorkDate(new Date());
-  const todayLog = employee
-    ? await prisma.attendanceLog.findUnique({
-        where: {
-          employeeId_workDate: {
-            employeeId: employee.id,
-            workDate: today,
+  const [todayLog, activeLocations] = await Promise.all([
+    employee
+      ? prisma.attendanceLog.findUnique({
+          where: {
+            employeeId_workDate: {
+              employeeId: employee.id,
+              workDate: today,
+            },
           },
-        },
-      })
-    : null;
+        })
+      : Promise.resolve(null),
+    prisma.workLocation.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        radiusMeters: true,
+      },
+    }),
+  ]);
 
   return (
     <AppShell
@@ -52,15 +64,16 @@ export default async function EssPage() {
                 position: employee.position,
                 allowWfa: employee.allowWfa,
                 departmentName: employee.department.name,
-                workLocation: employee.workLocation
-                  ? {
-                      id: employee.workLocation.id,
-                      name: employee.workLocation.name,
-                      latitude: employee.workLocation.latitude,
-                      longitude: employee.workLocation.longitude,
-                      radiusMeters: employee.workLocation.radiusMeters,
-                    }
-                  : null,
+                workLocation:
+                  employee.workLocation && employee.workLocation.isActive
+                    ? {
+                        id: employee.workLocation.id,
+                        name: employee.workLocation.name,
+                        latitude: employee.workLocation.latitude,
+                        longitude: employee.workLocation.longitude,
+                        radiusMeters: employee.workLocation.radiusMeters,
+                      }
+                    : null,
                 workSchedule: employee.workSchedule
                   ? {
                       name: employee.workSchedule.name,
@@ -84,6 +97,7 @@ export default async function EssPage() {
               }
             : null
         }
+        activeLocations={activeLocations}
       />
     </AppShell>
   );

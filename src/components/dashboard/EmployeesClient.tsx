@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Pencil, Plus, Search, X } from 'lucide-react';
 import { formatIDR } from '@/lib/format';
 
 interface EmployeeRow {
@@ -17,6 +17,8 @@ interface EmployeeRow {
   dailyMealAllowance: number;
   dailyTransportAllowance: number;
   overtimeHourlyRate: number;
+  bankName: string | null;
+  bankAccountNumber: string | null;
   user: { email: string; role: string; isActive: boolean };
   department: { id: string; name: string };
   workLocation: { id: string; name: string } | null;
@@ -35,12 +37,15 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
   const [schedules, setSchedules] = useState<OptionItem[]>([]);
   const [query, setQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
     email: '',
     password: 'Password123!',
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    isActive: true,
     nik: '',
     fullName: '',
     phone: '',
@@ -88,25 +93,110 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
     loadAll();
   }, [loadAll]);
 
-  async function handleCreate(e: React.FormEvent) {
+  function openCreateModal() {
+    setEditingId(null);
+    setError('');
+    setForm({
+      email: '',
+      password: 'Password123!',
+      role: 'EMPLOYEE',
+      employmentStatus: 'ACTIVE',
+      isActive: true,
+      nik: '',
+      fullName: '',
+      phone: '',
+      position: '',
+      joinDate: new Date().toISOString().slice(0, 10),
+      departmentId: departments[0]?.id ?? '',
+      workLocationId: locations[0]?.id ?? '',
+      workScheduleId: schedules[0]?.id ?? '',
+      allowWfa: false,
+      baseSalary: 5000000,
+      fixedAllowance: 500000,
+      dailyMealAllowance: 25000,
+      dailyTransportAllowance: 25000,
+      overtimeHourlyRate: 35000,
+      bankName: 'BCA',
+      bankAccountNumber: '',
+    });
+    setShowModal(true);
+  }
+
+  function openEditModal(emp: EmployeeRow) {
+    setEditingId(emp.id);
+    setError('');
+    setForm({
+      email: emp.user.email,
+      password: '',
+      role: emp.user.role,
+      employmentStatus: emp.employmentStatus,
+      isActive: emp.user.isActive,
+      nik: emp.nik,
+      fullName: emp.fullName,
+      phone: emp.phone ?? '',
+      position: emp.position,
+      joinDate: new Date().toISOString().slice(0, 10),
+      departmentId: emp.department.id,
+      workLocationId: emp.workLocation?.id ?? '',
+      workScheduleId: emp.workSchedule?.id ?? '',
+      allowWfa: emp.allowWfa,
+      baseSalary: emp.baseSalary,
+      fixedAllowance: emp.fixedAllowance,
+      dailyMealAllowance: emp.dailyMealAllowance,
+      dailyTransportAllowance: emp.dailyTransportAllowance,
+      overtimeHourlyRate: emp.overtimeHourlyRate,
+      bankName: emp.bankName ?? '',
+      bankAccountNumber: emp.bankAccountNumber ?? '',
+    });
+    setShowModal(true);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    const res = await fetch('/api/employees', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...form,
-        baseSalary: Number(form.baseSalary),
-        fixedAllowance: Number(form.fixedAllowance),
-        dailyMealAllowance: Number(form.dailyMealAllowance),
-        dailyTransportAllowance: Number(form.dailyTransportAllowance),
-        overtimeHourlyRate: Number(form.overtimeHourlyRate),
-        bankAccountHolder: form.fullName,
-      }),
-    });
+
+    const res = editingId
+      ? await fetch(`/api/employees/${editingId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: form.role,
+            isActive: form.isActive,
+            fullName: form.fullName,
+            phone: form.phone || null,
+            position: form.position,
+            employmentStatus: form.employmentStatus,
+            departmentId: form.departmentId,
+            workLocationId: form.workLocationId || null,
+            workScheduleId: form.workScheduleId || null,
+            allowWfa: form.allowWfa,
+            baseSalary: Number(form.baseSalary),
+            fixedAllowance: Number(form.fixedAllowance),
+            dailyMealAllowance: Number(form.dailyMealAllowance),
+            dailyTransportAllowance: Number(form.dailyTransportAllowance),
+            overtimeHourlyRate: Number(form.overtimeHourlyRate),
+            bankName: form.bankName || null,
+            bankAccountNumber: form.bankAccountNumber || null,
+            bankAccountHolder: form.fullName,
+          }),
+        })
+      : await fetch('/api/employees', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...form,
+            baseSalary: Number(form.baseSalary),
+            fixedAllowance: Number(form.fixedAllowance),
+            dailyMealAllowance: Number(form.dailyMealAllowance),
+            dailyTransportAllowance: Number(form.dailyTransportAllowance),
+            overtimeHourlyRate: Number(form.overtimeHourlyRate),
+            bankAccountHolder: form.fullName,
+          }),
+        });
+
     const j = await res.json();
     if (!res.ok || !j.ok) {
-      setError(j.error ?? 'Gagal menambah karyawan');
+      setError(j.error ?? 'Gagal menyimpan data karyawan');
       return;
     }
     setShowModal(false);
@@ -124,7 +214,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
         </div>
         {isAdmin && (
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 w-fit"
           >
             <Plus className="h-4 w-4" />
@@ -157,6 +247,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                 <th className="px-4 py-3">Gaji Pokok</th>
                 <th className="px-4 py-3">Lembur/Jam</th>
                 <th className="px-4 py-3">Status</th>
+                {isAdmin && <th className="px-4 py-3">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -187,10 +278,28 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                     {formatIDR(emp.overtimeHourlyRate)}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        emp.employmentStatus === 'RESIGNED'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
                       {emp.employmentStatus}
                     </span>
                   </td>
+                  {isAdmin && (
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(emp)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -198,16 +307,16 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </div>
 
-      {/* Add Employee Modal */}
+      {/* Add / Edit Employee Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
           <form
-            onSubmit={handleCreate}
+            onSubmit={handleSubmit}
             className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h2 className="text-lg font-bold text-slate-900">
-                Tambah Karyawan Baru
+                {editingId ? `Edit Karyawan (${form.nik})` : 'Tambah Karyawan Baru'}
               </h2>
               <button
                 type="button"
@@ -225,18 +334,46 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  NIK *
-                </label>
-                <input
-                  required
-                  value={form.nik}
-                  onChange={(e) => setForm({ ...form, nik: e.target.value })}
-                  placeholder="SSS-005"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
-                />
-              </div>
+              {!editingId && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      NIK *
+                    </label>
+                    <input
+                      required
+                      value={form.nik}
+                      onChange={(e) => setForm({ ...form, nik: e.target.value })}
+                      placeholder="SSS-005"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Email *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={form.email}
+                      onChange={(e) => setForm({ ...form, email: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Password Awal *
+                    </label>
+                    <input
+                      required
+                      value={form.password}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                    />
+                  </div>
+                </>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   Nama Lengkap *
@@ -250,24 +387,11 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Email *
+                  No. HP
                 </label>
                 <input
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Password Awal *
-                </label>
-                <input
-                  required
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
                 />
               </div>
@@ -296,6 +420,24 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                   <option value="ADMIN">ADMIN</option>
                 </select>
               </div>
+              {editingId && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Status Karyawan
+                  </label>
+                  <select
+                    value={form.employmentStatus}
+                    onChange={(e) =>
+                      setForm({ ...form, employmentStatus: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="PROBATION">PROBATION</option>
+                    <option value="RESIGNED">RESIGNED</option>
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   Departemen *
@@ -322,6 +464,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                   onChange={(e) => setForm({ ...form, workLocationId: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
                 >
+                  <option value="">-- Tidak ada --</option>
                   {locations.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.name}
@@ -413,16 +556,50 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Bank
+                </label>
+                <input
+                  value={form.bankName}
+                  onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  No. Rekening
+                </label>
+                <input
+                  value={form.bankAccountNumber}
+                  onChange={(e) =>
+                    setForm({ ...form, bankAccountNumber: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.allowWfa}
-                onChange={(e) => setForm({ ...form, allowWfa: e.target.checked })}
-              />
-              Izinkan absensi WFA / di luar radius kantor
-            </label>
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.allowWfa}
+                  onChange={(e) => setForm({ ...form, allowWfa: e.target.checked })}
+                />
+                Izinkan absensi WFA / di luar radius kantor
+              </label>
+              {editingId && (
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                  />
+                  Akun Aktif
+                </label>
+              )}
+            </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -436,7 +613,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                 type="submit"
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
               >
-                Simpan Karyawan
+                {editingId ? 'Simpan Perubahan' : 'Simpan Karyawan'}
               </button>
             </div>
           </form>

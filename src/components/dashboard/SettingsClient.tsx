@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { MapPin, Plus } from 'lucide-react';
+import { MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { formatIDR } from '@/lib/format';
 
 interface LocationRow {
@@ -23,16 +23,19 @@ interface ScheduleRow {
   latePenaltyAmount: number;
 }
 
+const EMPTY_LOC_FORM = {
+  name: '',
+  address: '',
+  latitude: -6.2,
+  longitude: 106.816666,
+  radiusMeters: 100,
+};
+
 export function SettingsClient() {
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
-  const [locForm, setLocForm] = useState({
-    name: '',
-    address: '',
-    latitude: -6.2,
-    longitude: 106.816666,
-    radiusMeters: 100,
-  });
+  const [locForm, setLocForm] = useState(EMPTY_LOC_FORM);
+  const [editingLocId, setEditingLocId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [lRes, sRes] = await Promise.all([
@@ -57,26 +60,60 @@ export function SettingsClient() {
     });
   }
 
-  async function addLocation(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch('/api/locations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...locForm,
-        latitude: Number(locForm.latitude),
-        longitude: Number(locForm.longitude),
-        radiusMeters: Number(locForm.radiusMeters),
-      }),
+  function startEditLocation(loc: LocationRow) {
+    setEditingLocId(loc.id);
+    setLocForm({
+      name: loc.name,
+      address: loc.address,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      radiusMeters: loc.radiusMeters,
     });
+  }
+
+  function cancelEditLocation() {
+    setEditingLocId(null);
+    setLocForm(EMPTY_LOC_FORM);
+  }
+
+  async function submitLocation(e: React.FormEvent) {
+    e.preventDefault();
+    const payload = {
+      ...locForm,
+      latitude: Number(locForm.latitude),
+      longitude: Number(locForm.longitude),
+      radiusMeters: Number(locForm.radiusMeters),
+    };
+
+    const res = editingLocId
+      ? await fetch(`/api/locations/${editingLocId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      : await fetch('/api/locations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
     if (res.ok) {
-      setLocForm({
-        name: '',
-        address: '',
-        latitude: -6.2,
-        longitude: 106.816666,
-        radiusMeters: 100,
-      });
+      cancelEditLocation();
+      load();
+    }
+  }
+
+  async function deleteLocation(id: string, name: string) {
+    if (
+      !window.confirm(
+        `Hapus lokasi "${name}"? Karyawan yang terhubung akan dilepas dari lokasi ini.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/locations/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      if (editingLocId === id) cancelEditLocation();
       load();
     }
   }
@@ -102,16 +139,38 @@ export function SettingsClient() {
             {locations.map((loc) => (
               <div
                 key={loc.id}
-                className="rounded-xl border border-slate-200 p-3 text-sm"
+                className={`rounded-xl border p-3 text-sm ${
+                  editingLocId === loc.id
+                    ? 'border-blue-500 bg-blue-50/40'
+                    : 'border-slate-200'
+                }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-slate-900 flex items-center gap-1.5">
                     <MapPin className="h-4 w-4 text-blue-600" />
                     {loc.name}
                   </span>
-                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
-                    Radius {loc.radiusMeters}m
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
+                      Radius {loc.radiusMeters}m
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => startEditLocation(loc)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition"
+                      title="Edit lokasi"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteLocation(loc.id, loc.name)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                      title="Hapus lokasi"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">{loc.address}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
@@ -122,20 +181,32 @@ export function SettingsClient() {
           </div>
 
           <form
-            onSubmit={addLocation}
+            onSubmit={submitLocation}
             className="space-y-3 border-t border-slate-200 pt-4 text-sm"
           >
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-slate-700">
-                Tambah Lokasi Baru
+                {editingLocId ? 'Edit Lokasi' : 'Tambah Lokasi Baru'}
               </p>
-              <button
-                type="button"
-                onClick={useCurrentGps}
-                className="text-xs font-medium text-blue-600 hover:underline"
-              >
-                Gunakan GPS Saat Ini
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={useCurrentGps}
+                  className="text-xs font-medium text-blue-600 hover:underline"
+                >
+                  Gunakan GPS Saat Ini
+                </button>
+                {editingLocId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditLocation}
+                    className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Batal
+                  </button>
+                )}
+              </div>
             </div>
             <input
               required
@@ -189,8 +260,14 @@ export function SettingsClient() {
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
-              <Plus className="h-4 w-4" />
-              Tambah Lokasi
+              {editingLocId ? (
+                'Simpan Perubahan Lokasi'
+              ) : (
+                <>
+                  <Plus className="h-4 w-4" />
+                  Tambah Lokasi
+                </>
+              )}
             </button>
           </form>
         </div>
