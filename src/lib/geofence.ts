@@ -2,6 +2,7 @@ import { AttendanceStatus } from '@prisma/client';
 
 const EARTH_RADIUS_METERS = 6371000;
 const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000; // UTC+7 (WIB)
+export const MAX_GPS_ACCURACY_METERS = 150;
 
 /**
  * Computes great-circle distance in meters between two WGS84 coordinates.
@@ -87,6 +88,13 @@ export function parseTimeToMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
+/**
+ * Builds an exact UTC Date from a Jakarta YYYY-MM-DD date string and HH:mm time string.
+ */
+export function buildJakartaDateTime(dateStr: string, hhmm: string): Date {
+  return new Date(`${dateStr}T${hhmm}:00+07:00`);
+}
+
 export interface EvaluateCheckInInput {
   checkInTime: Date;
   scheduleStartTime: string; // "HH:mm"
@@ -95,6 +103,7 @@ export interface EvaluateCheckInInput {
   isWfaMode: boolean;
   distanceMeters: number | null;
   radiusMeters: number | null;
+  accuracyMeters?: number | null;
 }
 
 export interface EvaluateCheckInResult {
@@ -113,12 +122,27 @@ export function evaluateCheckIn(input: EvaluateCheckInInput): EvaluateCheckInRes
     isWfaMode,
     distanceMeters,
     radiusMeters,
+    accuracyMeters,
   } = input;
 
   if (isWfaMode && !allowWfa) {
     return {
       allowed: false,
       reason: 'Akun Anda tidak memiliki izin absensi WFA / di luar radius kantor.',
+      status: AttendanceStatus.ABSENT,
+      lateMinutes: 0,
+    };
+  }
+
+  if (
+    !isWfaMode &&
+    accuracyMeters !== undefined &&
+    accuracyMeters !== null &&
+    accuracyMeters > MAX_GPS_ACCURACY_METERS
+  ) {
+    return {
+      allowed: false,
+      reason: `Akurasi GPS terlalu rendah (±${Math.round(accuracyMeters)}m > ${MAX_GPS_ACCURACY_METERS}m). Pastikan sinyal GPS presisi tinggi aktif.`,
       status: AttendanceStatus.ABSENT,
       lateMinutes: 0,
     };

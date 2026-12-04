@@ -25,6 +25,7 @@ export async function GET() {
       todayLogs,
       trendLogs,
       pendingOvertimes,
+      pendingCorrections,
       departments,
       latestPayroll,
     ] = await Promise.all([
@@ -46,6 +47,14 @@ export async function GET() {
         select: { workDate: true, status: true },
       }),
       prisma.overtimeRequest.count({
+        where: {
+          status: OvertimeStatus.PENDING,
+          ...(session.role === 'MANAGER' && session.employeeId
+            ? { employee: { managerId: session.employeeId } }
+            : {}),
+        },
+      }),
+      prisma.attendanceCorrection.count({
         where: {
           status: OvertimeStatus.PENDING,
           ...(session.role === 'MANAGER' && session.employeeId
@@ -112,6 +121,7 @@ export async function GET() {
       attendanceRate:
         totalEmployees > 0 ? Math.round((presentToday / totalEmployees) * 100) : 0,
       pendingOvertimes,
+      pendingCorrections,
       trend: Array.from(trendMap.values()),
       departmentBreakdown,
       latestPayroll: latestPayroll

@@ -20,6 +20,7 @@ interface OverviewData {
   absentToday: number;
   attendanceRate: number;
   pendingOvertimes: number;
+  pendingCorrections?: number;
   trend: { date: string; onTime: number; late: number; wfa: number }[];
   departmentBreakdown: {
     id: string;
@@ -108,13 +109,15 @@ export function AnalyticsOverviewClient() {
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Approval Lembur</span>
+            <span className="text-xs font-medium text-slate-500">Antrean Approval</span>
             <Clock className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900">
-            {data.pendingOvertimes}
+            {data.pendingOvertimes + (data.pendingCorrections ?? 0)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Menunggu persetujuan</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Lembur: {data.pendingOvertimes} • Koreksi: {data.pendingCorrections ?? 0}
+          </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -2,13 +2,14 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { EmploymentStatus, UserRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { requireAuth } from '@/lib/auth';
+import { hashPassword, requireAuth } from '@/lib/auth';
 import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import { recordAuditLog } from '@/lib/audit';
 
 const updateEmployeeSchema = z.object({
   role: z.nativeEnum(UserRole).optional(),
   isActive: z.boolean().optional(),
+  newPassword: z.string().min(6, 'Password minimal 6 karakter').optional(),
   fullName: z.string().min(2).max(120).trim().optional(),
   phone: z.string().max(30).optional().nullable(),
   position: z.string().min(2).max(100).trim().optional(),
@@ -42,13 +43,24 @@ export async function PATCH(
       return jsonError('Karyawan tidak ditemukan', 404);
     }
 
+    const newPasswordHash = data.newPassword
+      ? await hashPassword(data.newPassword)
+      : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
-      if (data.role !== undefined || data.isActive !== undefined) {
+      if (
+        data.role !== undefined ||
+        data.isActive !== undefined ||
+        newPasswordHash !== undefined
+      ) {
         await tx.user.update({
           where: { id: existing.userId },
           data: {
             ...(data.role !== undefined ? { role: data.role } : {}),
             ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+            ...(newPasswordHash !== undefined
+              ? { passwordHash: newPasswordHash }
+              : {}),
           },
         });
       }
@@ -103,7 +115,7 @@ export async function PATCH(
 
     await recordAuditLog({
       actorUserId: session.userId,
-      action: 'EMPLOYEE_UPDATED',
+      action: data.newPassword ? 'EMPLOYEE_PASSWORD_RESET' : 'EMPLOYEE_UPDATED',
       entityType: 'Employee',
       entityId: updated.id,
     });

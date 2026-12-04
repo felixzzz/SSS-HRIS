@@ -137,8 +137,10 @@ model Employee {
   subordinates            Employee[]       @relation("EmployeeManager")
 
   attendanceLogs          AttendanceLog[]
-  overtimeRequests        OvertimeRequest[] @relation("OvertimeEmployee")
-  reviewedOvertimes       OvertimeRequest[] @relation("OvertimeReviewer")
+  overtimeRequests        OvertimeRequest[]      @relation("OvertimeEmployee")
+  reviewedOvertimes       OvertimeRequest[]      @relation("OvertimeReviewer")
+  correctionRequests      AttendanceCorrection[] @relation("CorrectionEmployee")
+  reviewedCorrections     AttendanceCorrection[] @relation("CorrectionReviewer")
   payrollItems            PayrollItem[]
 
   @@index([departmentId])
@@ -153,6 +155,7 @@ model AttendanceLog {
   checkInLat             Float
   checkInLng             Float
   checkInDistanceMeters  Int?
+  checkInAccuracyMeters  Int?
   checkInSelfie          String           @db.Text
   checkInLocationId      String?
 
@@ -160,6 +163,7 @@ model AttendanceLog {
   checkOutLat            Float?
   checkOutLng            Float?
   checkOutDistanceMeters Int?
+  checkOutAccuracyMeters Int?
   checkOutSelfie         String?          @db.Text
 
   status                 AttendanceStatus @default(ON_TIME)
@@ -197,6 +201,27 @@ model OvertimeRequest {
   reviewedBy      Employee?      @relation("OvertimeReviewer", fields: [reviewedById], references: [id])
 
   @@index([employeeId, overtimeDate])
+  @@index([status])
+}
+
+model AttendanceCorrection {
+  id                String         @id @default(cuid())
+  employeeId        String
+  workDate          DateTime       @db.Date
+  requestedCheckIn  String         // HH:mm (Asia/Jakarta)
+  requestedCheckOut String         // HH:mm (Asia/Jakarta)
+  reason            String
+  status            OvertimeStatus @default(PENDING)
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNotes       String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  employee          Employee       @relation("CorrectionEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy        Employee?      @relation("CorrectionReviewer", fields: [reviewedById], references: [id])
+
+  @@index([employeeId, workDate])
   @@index([status])
 }
 

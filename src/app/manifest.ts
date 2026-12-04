@@ -3,9 +3,9 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'PT SSS — HRIS & Absensi',
-    short_name: 'PT SSS',
+    short_name: 'SSS Absensi',
     description:
-      'Sistem Informasi Sumber Daya Manusia, Absensi GPS Geofencing + Selfie, ESS, dan Payroll PT SSS',
+      'Aplikasi Absensi GPS Geofencing + Live Selfie, ESS, dan Payroll PT SSS',
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait',
@@ -13,22 +13,15 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: '#2563eb',
     icons: [
       {
-        src: '/icons/icon-192x192.png',
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: '/icons/icon-512x512.png',
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: '/icons/icon-512x512.png',
+        src: '/icon',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',
+      },
+      {
+        src: '/apple-icon',
+        sizes: '180x180',
+        type: 'image/png',
       },
     ],
   };

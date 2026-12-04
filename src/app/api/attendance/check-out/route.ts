@@ -9,16 +9,18 @@ import {
   findNearestWorkLocation,
   getJakartaDateString,
   getJakartaWorkDate,
+  MAX_GPS_ACCURACY_METERS,
 } from '@/lib/geofence';
 import { uploadSelfieToStorage } from '@/lib/storage';
 
 const checkOutSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+  accuracy: z.number().min(0).max(100000).optional(),
   selfie: z
     .string()
     .min(50, 'Foto selfie wajib diambil')
-    .max(750_000, 'Ukuran foto selfie terlalu besar (maks ~500KB)')
+    .max(950_000, 'Ukuran foto selfie terlalu besar')
     .refine((val) => val.startsWith('data:image/'), 'Format foto selfie tidak valid'),
   notes: z.string().max(300).optional(),
 });
@@ -83,6 +85,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const accuracyMeters =
+      body.accuracy !== undefined ? Math.round(body.accuracy) : null;
+
+    if (
+      log.status !== AttendanceStatus.WFA &&
+      accuracyMeters !== null &&
+      accuracyMeters > MAX_GPS_ACCURACY_METERS
+    ) {
+      return jsonError(
+        `Akurasi GPS terlalu rendah (±${accuracyMeters}m > ${MAX_GPS_ACCURACY_METERS}m). Pastikan sinyal GPS presisi tinggi aktif.`,
+        403
+      );
+    }
+
     if (
       log.status !== AttendanceStatus.WFA &&
       distanceMeters !== null &&
@@ -112,6 +128,7 @@ export async function POST(req: NextRequest) {
         checkOutLat: body.latitude,
         checkOutLng: body.longitude,
         checkOutDistanceMeters: distanceMeters,
+        checkOutAccuracyMeters: accuracyMeters,
         checkOutSelfie: selfieKey,
         workDurationMinutes,
         notes: body.notes ? (log.notes ? `${log.notes} | ${body.notes}` : body.notes) : log.notes,

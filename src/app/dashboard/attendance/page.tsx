@@ -12,7 +12,7 @@ export default async function AttendancePage() {
         role: session.role,
       }}
     >
-      <AttendanceMonitorClient />
+      <AttendanceMonitorClient isAdmin={session.role === 'ADMIN'} />
     </AppShell>
   );
 }

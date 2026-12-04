@@ -162,6 +162,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
           body: JSON.stringify({
             role: form.role,
             isActive: form.isActive,
+            ...(form.password.trim() ? { newPassword: form.password.trim() } : {}),
             fullName: form.fullName,
             phone: form.phone || null,
             position: form.position,
@@ -578,6 +579,21 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
                 />
               </div>
+              {editingId && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Reset Password Baru (kosongkan jika tidak ingin mengubah)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    placeholder="Minimal 6 karakter..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-4 pt-1">

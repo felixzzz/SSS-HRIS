@@ -15,10 +15,11 @@ import { uploadSelfieToStorage } from '@/lib/storage';
 const checkInSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+  accuracy: z.number().min(0).max(100000).optional(),
   selfie: z
     .string()
     .min(50, 'Foto selfie wajib diambil')
-    .max(750_000, 'Ukuran foto selfie terlalu besar (maks ~500KB)')
+    .max(950_000, 'Ukuran foto selfie terlalu besar')
     .refine((val) => val.startsWith('data:image/'), 'Format foto selfie tidak valid'),
   isWfaMode: z.boolean().default(false),
   notes: z.string().max(300).optional(),
@@ -104,6 +105,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const accuracyMeters =
+      body.accuracy !== undefined ? Math.round(body.accuracy) : null;
+
     const evaluation = evaluateCheckIn({
       checkInTime: now,
       scheduleStartTime,
@@ -112,6 +116,7 @@ export async function POST(req: NextRequest) {
       isWfaMode: body.isWfaMode,
       distanceMeters,
       radiusMeters,
+      accuracyMeters,
     });
 
     if (!evaluation.allowed) {
@@ -131,6 +136,7 @@ export async function POST(req: NextRequest) {
         checkInLat: body.latitude,
         checkInLng: body.longitude,
         checkInDistanceMeters: distanceMeters,
+        checkInAccuracyMeters: accuracyMeters,
         checkInSelfie: selfieKey,
         checkInLocationId: body.isWfaMode ? null : targetLocation?.id ?? null,
         status: evaluation.status,

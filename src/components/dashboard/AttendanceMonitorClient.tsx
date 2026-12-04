@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Eye, MapPin, X } from 'lucide-react';
+import { Check, Download, Eye, MapPin, Pencil, X } from 'lucide-react';
 import { formatDateID, formatTimeID } from '@/lib/format';
 
 interface AttendanceRow {
@@ -12,6 +12,8 @@ interface AttendanceRow {
   checkInLat: number;
   checkInLng: number;
   checkInDistanceMeters: number | null;
+  checkInAccuracyMeters: number | null;
+  checkOutAccuracyMeters: number | null;
   checkInSelfie: string;
   checkOutSelfie: string | null;
   status: string;
@@ -27,8 +29,23 @@ interface AttendanceRow {
   checkInLocation: { name: string } | null;
 }
 
-export function AttendanceMonitorClient() {
+interface CorrectionRow {
+  id: string;
+  workDate: string;
+  requestedCheckIn: string;
+  requestedCheckOut: string;
+  reason: string;
+  status: string;
+  employee: {
+    nik: string;
+    fullName: string;
+    department: { name: string };
+  };
+}
+
+export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
   const [logs, setLogs] = useState<AttendanceRow[]>([]);
+  const [corrections, setCorrections] = useState<CorrectionRow[]>([]);
   const [from, setFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
@@ -36,18 +53,84 @@ export function AttendanceMonitorClient() {
   });
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [previewLog, setPreviewLog] = useState<AttendanceRow | null>(null);
+  const [editLog, setEditLog] = useState<{
+    id: string;
+    employeeName: string;
+    workDate: string;
+    checkInTime: string;
+    checkOutTime: string;
+    status: string;
+    notes: string;
+  } | null>(null);
+  const [editError, setEditError] = useState('');
 
-  const loadLogs = useCallback(async () => {
-    const res = await fetch(`/api/attendance?from=${from}&to=${to}`);
-    if (res.ok) {
-      const j = await res.json();
+  const loadAll = useCallback(async () => {
+    const [attRes, corrRes] = await Promise.all([
+      fetch(`/api/attendance?from=${from}&to=${to}`),
+      fetch('/api/attendance/corrections?status=PENDING'),
+    ]);
+    if (attRes.ok) {
+      const j = await attRes.json();
       setLogs(j.data ?? []);
+    }
+    if (corrRes.ok) {
+      const j = await corrRes.json();
+      setCorrections(j.data ?? []);
     }
   }, [from, to]);
 
   useEffect(() => {
-    loadLogs();
-  }, [loadLogs]);
+    loadAll();
+  }, [loadAll]);
+
+  async function reviewCorrection(id: string, decision: 'APPROVED' | 'REJECTED') {
+    const res = await fetch(`/api/attendance/corrections/${id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision }),
+    });
+    if (res.ok) {
+      loadAll();
+    }
+  }
+
+  function openEditModal(log: AttendanceRow) {
+    setEditError('');
+    setEditLog({
+      id: log.id,
+      employeeName: log.employee.fullName,
+      workDate: log.workDate,
+      checkInTime: formatTimeID(log.checkInAt).replace('.', ':'),
+      checkOutTime: log.checkOutAt
+        ? formatTimeID(log.checkOutAt).replace('.', ':')
+        : '',
+      status: log.status,
+      notes: '',
+    });
+  }
+
+  async function saveManualEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editLog) return;
+    setEditError('');
+    const res = await fetch(`/api/attendance/${editLog.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        checkInTime: editLog.checkInTime,
+        checkOutTime: editLog.checkOutTime || null,
+        status: editLog.status,
+        notes: editLog.notes,
+      }),
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) {
+      setEditError(j.error ?? 'Gagal menyimpan koreksi absensi');
+      return;
+    }
+    setEditLog(null);
+    loadAll();
+  }
 
   return (
     <div className="space-y-6">
@@ -55,7 +138,8 @@ export function AttendanceMonitorClient() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Monitoring Absensi</h1>
           <p className="text-sm text-slate-500">
-            Pantau kehadiran real-time, koordinat GPS, dan foto selfie karyawan
+            Pantau kehadiran real-time, verifikasi selfie ber-watermark, dan kelola
+            koreksi absensi
           </p>
         </div>
         <a
@@ -66,6 +150,72 @@ export function AttendanceMonitorClient() {
           Export CSV
         </a>
       </div>
+
+      {/* Pending Corrections Queue */}
+      {corrections.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-amber-900">
+              Antrean Pengajuan Koreksi Absensi ({corrections.length})
+            </h2>
+            <span className="text-xs text-amber-700">
+              Approve akan otomatis memperbarui log absensi
+            </span>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-amber-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-3 py-2.5">Tanggal</th>
+                  <th className="px-3 py-2.5">Karyawan</th>
+                  <th className="px-3 py-2.5">Jam Diajukan</th>
+                  <th className="px-3 py-2.5">Alasan</th>
+                  <th className="px-3 py-2.5">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {corrections.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      {formatDateID(c.workDate)}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="font-semibold text-slate-900">
+                        {c.employee.fullName}
+                      </span>{' '}
+                      <span className="text-slate-500">({c.employee.nik})</span>
+                    </td>
+                    <td className="px-3 py-2.5 font-medium whitespace-nowrap">
+                      {c.requestedCheckIn} – {c.requestedCheckOut}
+                    </td>
+                    <td className="px-3 py-2.5 max-w-xs">{c.reason}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => reviewCorrection(c.id, 'APPROVED')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => reviewCorrection(c.id, 'REJECTED')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Tolak
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -105,7 +255,7 @@ export function AttendanceMonitorClient() {
                 <th className="px-4 py-3">Check-Out</th>
                 <th className="px-4 py-3">Lokasi / Jarak</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Selfie</th>
+                <th className="px-4 py-3">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -159,14 +309,26 @@ export function AttendanceMonitorClient() {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewLog(log)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        Lihat
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewLog(log)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Selfie
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(log)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Koreksi
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -189,6 +351,9 @@ export function AttendanceMonitorClient() {
                   {formatDateID(previewLog.workDate)} • Lat:{' '}
                   {previewLog.checkInLat.toFixed(5)}, Lng:{' '}
                   {previewLog.checkInLng.toFixed(5)}
+                  {previewLog.checkInAccuracyMeters !== null
+                    ? ` (±${previewLog.checkInAccuracyMeters}m)`
+                    : ''}
                 </p>
               </div>
               <button
@@ -229,6 +394,117 @@ export function AttendanceMonitorClient() {
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Admin Manual Edit Modal */}
+      {editLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={saveManualEdit}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Koreksi Manual Absensi
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editLog.employeeName} • {formatDateID(editLog.workDate)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditLog(null)}
+                className="rounded-lg p-1 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">
+                {editError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Jam Check-In (WIB)
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={editLog.checkInTime}
+                  onChange={(e) =>
+                    setEditLog({ ...editLog, checkInTime: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Jam Check-Out (WIB)
+                </label>
+                <input
+                  type="time"
+                  value={editLog.checkOutTime}
+                  onChange={(e) =>
+                    setEditLog({ ...editLog, checkOutTime: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Status Kehadiran
+              </label>
+              <select
+                value={editLog.status}
+                onChange={(e) => setEditLog({ ...editLog, status: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                <option value="ON_TIME">ON_TIME</option>
+                <option value="LATE">LATE</option>
+                <option value="WFA">WFA</option>
+                <option value="ABSENT">ABSENT</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Alasan Koreksi (Wajib untuk Audit Log) *
+              </label>
+              <textarea
+                required
+                minLength={3}
+                rows={2}
+                value={editLog.notes}
+                onChange={(e) => setEditLog({ ...editLog, notes: e.target.value })}
+                placeholder="Contoh: Konfirmasi lupa Check-Out oleh atasan"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditLog(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Simpan Koreksi
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

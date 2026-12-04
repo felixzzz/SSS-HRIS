@@ -6,16 +6,18 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  KeyRound,
   Loader2,
   MapPin,
   Pencil,
   Printer,
   RefreshCw,
-  Upload,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   calculateDistanceMeters,
   findNearestWorkLocation,
+  MAX_GPS_ACCURACY_METERS,
 } from '@/lib/geofence';
 import { formatDateID, formatIDR, formatTimeID } from '@/lib/format';
 
@@ -72,6 +74,16 @@ interface OvertimeItem {
   reviewNotes: string | null;
 }
 
+interface CorrectionItem {
+  id: string;
+  workDate: string;
+  requestedCheckIn: string;
+  requestedCheckOut: string;
+  reason: string;
+  status: string;
+  reviewNotes: string | null;
+}
+
 interface PayslipItem {
   id: string;
   presentDaysCount: number;
@@ -83,6 +95,7 @@ interface PayslipItem {
   overtimePay: number;
   lateDeduction: number;
   otherAdjustment: number;
+  adjustmentNotes?: string | null;
   netSalary: number;
   period: {
     id: string;
@@ -117,17 +130,23 @@ export function EssPortalClient({
     radiusMeters: number;
   }[];
 }) {
-  const [tab, setTab] = useState<'attendance' | 'overtime' | 'payslips'>('attendance');
+  const [tab, setTab] = useState<'attendance' | 'overtime' | 'payslips' | 'account'>(
+    'attendance'
+  );
   const [todayLog, setTodayLog] = useState<TodayLog | null>(initialTodayLog);
   const [nowClock, setNowClock] = useState<string>('');
 
-  // GPS state
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // GPS state (includes accuracy in meters)
+  const [coords, setCoords] = useState<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+  } | null>(null);
   const [gpsError, setGpsError] = useState<string>('');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [isWfaMode, setIsWfaMode] = useState(false);
 
-  // Camera & Selfie state
+  // Live Camera & Watermarked Selfie state
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
@@ -135,11 +154,14 @@ export function EssPortalClient({
   const [selfieDataUrl, setSelfieDataUrl] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(
+    null
+  );
 
-  // History, Overtime, Payslips
+  // History, Overtime, Corrections, Payslips
   const [history, setHistory] = useState<AttendanceHistoryItem[]>([]);
   const [overtimes, setOvertimes] = useState<OvertimeItem[]>([]);
+  const [corrections, setCorrections] = useState<CorrectionItem[]>([]);
   const [payslips, setPayslips] = useState<PayslipItem[]>([]);
   const [selectedSlip, setSelectedSlip] = useState<PayslipItem | null>(null);
 
@@ -149,6 +171,17 @@ export function EssPortalClient({
   const [otStart, setOtStart] = useState('17:30');
   const [otEnd, setOtEnd] = useState('19:30');
   const [otReason, setOtReason] = useState('');
+
+  // Attendance Correction form
+  const [corrDate, setCorrDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [corrIn, setCorrIn] = useState('08:00');
+  const [corrOut, setCorrOut] = useState('17:00');
+  const [corrReason, setCorrReason] = useState('');
+
+  // Change Password form
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     const updateClock = () => {
@@ -180,7 +213,11 @@ export function EssPortalClient({
     setGpsError('');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy),
+        });
         setGpsLoading(false);
       },
       (err) => {
@@ -191,14 +228,15 @@ export function EssPortalClient({
         );
         setGpsLoading(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   }, []);
 
   const loadEssData = useCallback(async () => {
-    const [attRes, otRes, slipRes] = await Promise.all([
+    const [attRes, otRes, corrRes, slipRes] = await Promise.all([
       fetch('/api/attendance?scope=mine'),
       fetch('/api/overtime?scope=mine'),
+      fetch('/api/attendance/corrections?scope=mine'),
       fetch('/api/payroll/my-payslips'),
     ]);
     if (attRes.ok) {
@@ -208,6 +246,10 @@ export function EssPortalClient({
     if (otRes.ok) {
       const j = await otRes.json();
       setOvertimes(j.data ?? []);
+    }
+    if (corrRes.ok) {
+      const j = await corrRes.json();
+      setCorrections(j.data ?? []);
     }
     if (slipRes.ok) {
       const j = await slipRes.json();
@@ -231,6 +273,12 @@ export function EssPortalClient({
 
   async function startCamera() {
     setCameraError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        'Browser ini tidak mendukung akses kamera langsung (HTTPS/localhost diperlukan).'
+      );
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -244,7 +292,9 @@ export function EssPortalClient({
         }
       }, 50);
     } catch {
-      setCameraError('Kamera tidak tersedia atau izin ditolak. Gunakan unggah foto di bawah.');
+      setCameraError(
+        'Akses kamera ditolak atau tidak tersedia. Izinkan akses kamera di pengaturan browser untuk absensi.'
+      );
     }
   }
 
@@ -257,41 +307,52 @@ export function EssPortalClient({
   }
 
   function capturePhoto() {
-    if (!videoRef.current) return;
+    if (!videoRef.current || !employee) return;
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
-    const targetWidth = 480;
+    const targetWidth = 540;
     const ratio = video.videoHeight ? video.videoHeight / video.videoWidth : 0.75;
     canvas.width = targetWidth;
     canvas.height = Math.round(targetWidth * ratio);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+    // Draw tamper-evident watermark banner at bottom of selfie
+    const barHeight = 52;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
+
+    const wibStamp = new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    }).format(new Date());
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(
+      `PT SSS • ${employee.fullName} (${employee.nik})`,
+      12,
+      canvas.height - 30
+    );
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '11px monospace';
+    const gpsText = coords
+      ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`
+      : 'GPS N/A';
+    ctx.fillText(`${wibStamp} WIB • ${gpsText}`, 12, canvas.height - 12);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
     setSelfieDataUrl(dataUrl);
     stopCamera();
-  }
-
-  function handleFileFallback(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const targetWidth = Math.min(480, img.width);
-        const ratio = img.height / img.width;
-        canvas.width = targetWidth;
-        canvas.height = Math.round(targetWidth * ratio);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setSelfieDataUrl(canvas.toDataURL('image/jpeg', 0.72));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
   }
 
   async function handleAttendance(type: 'check-in' | 'check-out') {
@@ -300,7 +361,7 @@ export function EssPortalClient({
       return;
     }
     if (!selfieDataUrl) {
-      setFeedback({ type: 'err', msg: 'Ambil foto selfie terlebih dahulu.' });
+      setFeedback({ type: 'err', msg: 'Ambil foto selfie langsung terlebih dahulu.' });
       return;
     }
 
@@ -313,6 +374,7 @@ export function EssPortalClient({
         body: JSON.stringify({
           latitude: coords.lat,
           longitude: coords.lng,
+          accuracy: coords.accuracy,
           selfie: selfieDataUrl,
           ...(type === 'check-in' ? { isWfaMode } : {}),
           notes: notes.trim() || undefined,
@@ -335,7 +397,10 @@ export function EssPortalClient({
       setNotes('');
       setFeedback({
         type: 'ok',
-        msg: type === 'check-in' ? 'Check-In berhasil dicatat!' : 'Check-Out berhasil dicatat!',
+        msg:
+          type === 'check-in'
+            ? 'Check-In berhasil dicatat!'
+            : 'Check-Out berhasil dicatat!',
       });
       loadEssData();
     } catch {
@@ -398,6 +463,68 @@ export function EssPortalClient({
     }
   }
 
+  async function handleSubmitCorrection(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/attendance/corrections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workDate: corrDate,
+          requestedCheckIn: corrIn,
+          requestedCheckOut: corrOut,
+          reason: corrReason,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setFeedback({
+          type: 'err',
+          msg: json.error ?? 'Gagal mengajukan koreksi absensi.',
+        });
+        return;
+      }
+      setCorrReason('');
+      setFeedback({
+        type: 'ok',
+        msg: 'Pengajuan koreksi absensi berhasil dikirim ke atasan/HR.',
+      });
+      loadEssData();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      setFeedback({ type: 'err', msg: 'Konfirmasi password baru tidak cocok.' });
+      return;
+    }
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setFeedback({ type: 'err', msg: json.error ?? 'Gagal mengubah password.' });
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({ type: 'ok', msg: 'Password Anda berhasil diperbarui.' });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   if (!employee) {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
@@ -407,7 +534,7 @@ export function EssPortalClient({
   }
 
   const resolvedTarget = (() => {
-    if (!coords || !employee) return null;
+    if (!coords) return null;
     if (employee.workLocation) {
       return {
         location: employee.workLocation,
@@ -422,7 +549,7 @@ export function EssPortalClient({
     return findNearestWorkLocation(coords.lat, coords.lng, activeLocations);
   })();
 
-  const targetLocation = resolvedTarget?.location ?? employee?.workLocation ?? null;
+  const targetLocation = resolvedTarget?.location ?? employee.workLocation ?? null;
   const distanceMeters = resolvedTarget?.distanceMeters ?? null;
 
   const withinRadius =
@@ -431,6 +558,7 @@ export function EssPortalClient({
       : activeLocations.length === 0;
 
   const isEffectiveWfa = isWfaMode || todayLog?.status === 'WFA';
+  const accuracyOk = coords ? coords.accuracy <= MAX_GPS_ACCURACY_METERS : false;
   const canCheckIn = !todayLog;
   const canCheckOut = Boolean(todayLog && !todayLog.checkOutAt);
 
@@ -453,10 +581,10 @@ export function EssPortalClient({
       </div>
 
       {/* Tabs */}
-      <div className="no-print flex gap-2 overflow-x-auto border-b border-slate-200 pb-2">
+      <div className="no-print flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         <button
           onClick={() => setTab('attendance')}
-          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'attendance'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -467,18 +595,18 @@ export function EssPortalClient({
         </button>
         <button
           onClick={() => setTab('overtime')}
-          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'overtime'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
           <Clock className="h-4 w-4" />
-          Riwayat &amp; Lembur
+          Riwayat, Koreksi &amp; Lembur
         </button>
         <button
           onClick={() => setTab('payslips')}
-          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'payslips'
               ? 'bg-blue-600 text-white'
               : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -486,6 +614,17 @@ export function EssPortalClient({
         >
           <FileText className="h-4 w-4" />
           Slip Gaji
+        </button>
+        <button
+          onClick={() => setTab('account')}
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+            tab === 'account'
+              ? 'bg-blue-600 text-white'
+              : 'bg-white text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <KeyRound className="h-4 w-4" />
+          Password
         </button>
       </div>
 
@@ -553,7 +692,7 @@ export function EssPortalClient({
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
                   <MapPin className="h-4 w-4 text-blue-600" />
-                  Lokasi GPS
+                  Lokasi &amp; Akurasi GPS
                 </span>
                 <button
                   type="button"
@@ -568,10 +707,26 @@ export function EssPortalClient({
               {gpsError ? (
                 <p className="text-xs text-rose-600">{gpsError}</p>
               ) : coords ? (
-                <div className="text-xs text-slate-600 space-y-1">
+                <div className="text-xs text-slate-600 space-y-1.5">
                   <p>
-                    Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
+                    Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)} • Akurasi:{' '}
+                    <span
+                      className={`font-semibold ${
+                        accuracyOk || isEffectiveWfa ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      ±{coords.accuracy}m
+                    </span>
                   </p>
+
+                  {!accuracyOk && !isEffectiveWfa && (canCheckIn || canCheckOut) && (
+                    <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-rose-700 font-medium">
+                      Sinyal GPS kurang akurat (±{coords.accuracy}m &gt;{' '}
+                      {MAX_GPS_ACCURACY_METERS}m). Klik &quot;Perbarui GPS&quot; di area
+                      terbuka.
+                    </p>
+                  )}
+
                   {targetLocation ? (
                     <>
                       <p>
@@ -620,12 +775,18 @@ export function EssPortalClient({
             </div>
           </div>
 
-          {/* Camera Selfie & Action */}
+          {/* Live Camera Selfie & Action */}
           {(canCheckIn || canCheckOut) && (
             <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">
-                Verifikasi Selfie {canCheckIn ? 'Check-In' : 'Check-Out'}
-              </h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Selfie Kamera Langsung ({canCheckIn ? 'Check-In' : 'Check-Out'})
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Live + Watermark
+                </span>
+              </div>
 
               {!selfieDataUrl ? (
                 <div className="space-y-3">
@@ -658,29 +819,20 @@ export function EssPortalClient({
                   ) : (
                     <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center space-y-3">
                       <Camera className="h-8 w-8 text-slate-400" />
+                      <p className="text-xs text-slate-500 max-w-xs">
+                        Wajib menggunakan kamera langsung (tanpa unggah galeri). Waktu WIB
+                        &amp; koordinat GPS akan di-watermark otomatis.
+                      </p>
                       {cameraError && (
                         <p className="text-xs text-rose-600">{cameraError}</p>
                       )}
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={startCamera}
-                          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                        >
-                          Buka Kamera
-                        </button>
-                        <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                          <Upload className="h-4 w-4" />
-                          Pilih / Kamera HP
-                          <input
-                            type="file"
-                            accept="image/*"
-                            capture="user"
-                            onChange={handleFileFallback}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={startCamera}
+                        className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                      >
+                        Buka Kamera Selfie
+                      </button>
                     </div>
                   )}
                 </div>
@@ -688,7 +840,7 @@ export function EssPortalClient({
                 <div className="space-y-3">
                   <img
                     src={selfieDataUrl}
-                    alt="Preview Selfie"
+                    alt="Preview Selfie Ber-watermark"
                     className="w-full rounded-xl border border-slate-200 aspect-video object-cover"
                   />
                   <button
@@ -696,7 +848,7 @@ export function EssPortalClient({
                     onClick={() => setSelfieDataUrl('')}
                     className="text-xs font-medium text-blue-600 hover:underline"
                   >
-                    Ulangi Foto Selfie
+                    Ambil Ulang Foto Selfie
                   </button>
                 </div>
               )}
@@ -715,7 +867,8 @@ export function EssPortalClient({
                   submitting ||
                   !coords ||
                   !selfieDataUrl ||
-                  (!withinRadius && !isEffectiveWfa)
+                  (!withinRadius && !isEffectiveWfa) ||
+                  (!accuracyOk && !isEffectiveWfa)
                 }
                 onClick={() => handleAttendance(canCheckIn ? 'check-in' : 'check-out')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
@@ -732,88 +885,215 @@ export function EssPortalClient({
         </div>
       )}
 
-      {/* TAB 2: RIWAYAT & LEMBUR */}
+      {/* TAB 2: RIWAYAT, KOREKSI & LEMBUR */}
       {tab === 'overtime' && (
         <div className="grid gap-6 lg:grid-cols-3">
-          <form
-            onSubmit={handleSubmitOvertime}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm h-fit"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
-                {editingOtId ? 'Edit Pengajuan Lembur' : 'Ajukan Lembur (Overtime)'}
-              </h2>
-              {editingOtId && (
-                <button
-                  type="button"
-                  onClick={cancelEditOvertime}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-700"
-                >
-                  Batal
-                </button>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Tanggal Lembur
-              </label>
-              <input
-                type="date"
-                required
-                value={otDate}
-                onChange={(e) => setOtDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Mulai
-                </label>
-                <input
-                  type="time"
-                  required
-                  value={otStart}
-                  onChange={(e) => setOtStart(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Selesai
-                </label>
-                <input
-                  type="time"
-                  required
-                  value={otEnd}
-                  onChange={(e) => setOtEnd(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Alasan / Pekerjaan
-              </label>
-              <textarea
-                required
-                rows={3}
-                value={otReason}
-                onChange={(e) => setOtReason(e.target.value)}
-                placeholder="Contoh: Penyelesaian closing laporan bulanan"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          <div className="space-y-6">
+            {/* Form Koreksi Absensi */}
+            <form
+              onSubmit={handleSubmitCorrection}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
             >
-              {editingOtId ? 'Simpan Perubahan' : 'Kirim Pengajuan'}
-            </button>
-          </form>
+              <h2 className="text-base font-semibold text-slate-900">
+                Ajukan Koreksi Absensi
+              </h2>
+              <p className="text-xs text-slate-500">
+                Gunakan jika lupa Check-Out atau kendala perangkat saat jam kerja.
+              </p>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Tanggal Kerja
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={corrDate}
+                  onChange={(e) => setCorrDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Jam Masuk
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={corrIn}
+                    onChange={(e) => setCorrIn(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Jam Pulang
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={corrOut}
+                    onChange={(e) => setCorrOut(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Alasan Koreksi
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={corrReason}
+                  onChange={(e) => setCorrReason(e.target.value)}
+                  placeholder="Contoh: Lupa tekan Check-Out sebelum pulang"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                Kirim Koreksi Absen
+              </button>
+            </form>
+
+            {/* Form Lembur */}
+            <form
+              onSubmit={handleSubmitOvertime}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-slate-900">
+                  {editingOtId ? 'Edit Pengajuan Lembur' : 'Ajukan Lembur'}
+                </h2>
+                {editingOtId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditOvertime}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-700"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Tanggal Lembur
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={otDate}
+                  onChange={(e) => setOtDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Mulai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={otStart}
+                    onChange={(e) => setOtStart(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Selesai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={otEnd}
+                    onChange={(e) => setOtEnd(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Alasan / Pekerjaan
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={otReason}
+                  onChange={(e) => setOtReason(e.target.value)}
+                  placeholder="Contoh: Penyelesaian closing laporan bulanan"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {editingOtId ? 'Simpan Perubahan' : 'Kirim Pengajuan Lembur'}
+              </button>
+            </form>
+          </div>
 
           <div className="lg:col-span-2 space-y-6">
+            {/* Correction Requests List */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-base font-semibold text-slate-900 mb-4">
+                Status Pengajuan Koreksi Absen
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-3">Tanggal</th>
+                      <th className="py-2 pr-3">Jam Diajukan</th>
+                      <th className="py-2 pr-3">Alasan</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {corrections.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-5 text-center text-slate-400">
+                          Belum ada pengajuan koreksi absensi
+                        </td>
+                      </tr>
+                    ) : (
+                      corrections.map((c) => (
+                        <tr key={c.id}>
+                          <td className="py-2.5 pr-3 whitespace-nowrap">
+                            {formatDateID(c.workDate)}
+                          </td>
+                          <td className="py-2.5 pr-3 whitespace-nowrap">
+                            {c.requestedCheckIn} - {c.requestedCheckOut}
+                          </td>
+                          <td className="py-2.5 pr-3 max-w-xs truncate">{c.reason}</td>
+                          <td className="py-2.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                c.status === 'APPROVED'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : c.status === 'REJECTED'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              {c.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             {/* Overtime List */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="text-base font-semibold text-slate-900 mb-4">
@@ -834,7 +1114,7 @@ export function EssPortalClient({
                   <tbody className="divide-y divide-slate-100">
                     {overtimes.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-6 text-center text-slate-400">
+                        <td colSpan={6} className="py-5 text-center text-slate-400">
                           Belum ada pengajuan lembur
                         </td>
                       </tr>
@@ -905,7 +1185,7 @@ export function EssPortalClient({
                   <tbody className="divide-y divide-slate-100">
                     {history.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-slate-400">
+                        <td colSpan={5} className="py-5 text-center text-slate-400">
                           Belum ada riwayat absensi
                         </td>
                       </tr>
@@ -981,8 +1261,8 @@ export function EssPortalClient({
 
           <div className="lg:col-span-2">
             {selectedSlip ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-sm space-y-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-200 pb-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 md:p-8 shadow-sm space-y-6">
+                <div className="flex items-start justify-between border-b border-slate-200 pb-4">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
                       PT SSS — Slip Gaji Resmi
@@ -998,14 +1278,14 @@ export function EssPortalClient({
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="no-print self-start flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="no-print flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     Cetak / PDF
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-2 gap-4 text-xs">
                   <div>
                     <p className="text-slate-500">Nama / NIK</p>
                     <p className="font-semibold text-slate-900">
@@ -1049,7 +1329,8 @@ export function EssPortalClient({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">
-                      Tunjangan Harian (Makan &amp; Transport × {selectedSlip.presentDaysCount} hari)
+                      Tunjangan Harian (Makan &amp; Transport × {selectedSlip.presentDaysCount}{' '}
+                      hari)
                     </span>
                     <span className="font-medium">
                       {formatIDR(selectedSlip.dailyAllowanceTotal)}
@@ -1065,8 +1346,21 @@ export function EssPortalClient({
                   </div>
                   {selectedSlip.otherAdjustment !== 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-600">Penyesuaian Lainnya</span>
-                      <span>{formatIDR(selectedSlip.otherAdjustment)}</span>
+                      <span className="text-slate-600">
+                        Penyesuaian Lainnya
+                        {selectedSlip.adjustmentNotes
+                          ? ` (${selectedSlip.adjustmentNotes})`
+                          : ''}
+                      </span>
+                      <span
+                        className={
+                          selectedSlip.otherAdjustment < 0
+                            ? 'text-rose-600'
+                            : 'font-medium text-emerald-700'
+                        }
+                      >
+                        {formatIDR(selectedSlip.otherAdjustment)}
+                      </span>
                     </div>
                   )}
                   <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
@@ -1081,6 +1375,66 @@ export function EssPortalClient({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 4: UBAH PASSWORD */}
+      {tab === 'account' && (
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900 mb-1">
+            Ubah Password Akun
+          </h2>
+          <p className="text-xs text-slate-500 mb-4">
+            Gunakan password minimal 6 karakter yang kuat dan tidak dibagikan ke orang
+            lain.
+          </p>
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Password Saat Ini
+              </label>
+              <input
+                type="password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Password Baru (min. 6 karakter)
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Ulangi Password Baru
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              Simpan Password Baru
+            </button>
+          </form>
         </div>
       )}
     </div>
