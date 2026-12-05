@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Plus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, X } from 'lucide-react';
 import { formatIDR } from '@/lib/format';
 
 interface EmployeeRow {
@@ -12,6 +12,7 @@ interface EmployeeRow {
   position: string;
   employmentStatus: string;
   allowWfa: boolean;
+  annualLeaveQuota: number;
   baseSalary: number;
   fixedAllowance: number;
   dailyMealAllowance: number;
@@ -36,6 +37,9 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
   const [locations, setLocations] = useState<OptionItem[]>([]);
   const [schedules, setSchedules] = useState<OptionItem[]>([]);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalEmployees, setTotalEmployees] = useState(0);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -55,6 +59,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
     workLocationId: '',
     workScheduleId: '',
     allowWfa: false,
+    annualLeaveQuota: 12,
     baseSalary: 5000000,
     fixedAllowance: 500000,
     dailyMealAllowance: 25000,
@@ -66,12 +71,17 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
 
   const loadAll = useCallback(async () => {
     const [empRes, deptRes, locRes, schRes] = await Promise.all([
-      fetch(`/api/employees?q=${encodeURIComponent(query)}`),
+      fetch(`/api/employees?q=${encodeURIComponent(query)}&page=${page}&pageSize=25`),
       fetch('/api/departments'),
       fetch('/api/locations'),
       fetch('/api/schedules'),
     ]);
-    if (empRes.ok) setEmployees((await empRes.json()).data ?? []);
+    if (empRes.ok) {
+      const j = await empRes.json();
+      setEmployees(j.data ?? []);
+      setTotalPages(j.pagination?.totalPages ?? 1);
+      setTotalEmployees(j.pagination?.total ?? 0);
+    }
     if (deptRes.ok) {
       const d = (await deptRes.json()).data ?? [];
       setDepartments(d);
@@ -87,7 +97,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
       setSchedules(s);
       setForm((f) => ({ ...f, workScheduleId: f.workScheduleId || s[0]?.id || '' }));
     }
-  }, [query]);
+  }, [query, page]);
 
   useEffect(() => {
     loadAll();
@@ -111,6 +121,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
       workLocationId: locations[0]?.id ?? '',
       workScheduleId: schedules[0]?.id ?? '',
       allowWfa: false,
+      annualLeaveQuota: 12,
       baseSalary: 5000000,
       fixedAllowance: 500000,
       dailyMealAllowance: 25000,
@@ -140,6 +151,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
       workLocationId: emp.workLocation?.id ?? '',
       workScheduleId: emp.workSchedule?.id ?? '',
       allowWfa: emp.allowWfa,
+      annualLeaveQuota: emp.annualLeaveQuota ?? 12,
       baseSalary: emp.baseSalary,
       fixedAllowance: emp.fixedAllowance,
       dailyMealAllowance: emp.dailyMealAllowance,
@@ -171,6 +183,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
             workLocationId: form.workLocationId || null,
             workScheduleId: form.workScheduleId || null,
             allowWfa: form.allowWfa,
+            annualLeaveQuota: Number(form.annualLeaveQuota),
             baseSalary: Number(form.baseSalary),
             fixedAllowance: Number(form.fixedAllowance),
             dailyMealAllowance: Number(form.dailyMealAllowance),
@@ -186,6 +199,7 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
+            annualLeaveQuota: Number(form.annualLeaveQuota),
             baseSalary: Number(form.baseSalary),
             fixedAllowance: Number(form.fixedAllowance),
             dailyMealAllowance: Number(form.dailyMealAllowance),
@@ -230,7 +244,10 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setPage(1);
+            setQuery(e.target.value);
+          }}
           placeholder="Cari nama, NIK, atau jabatan..."
           className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm"
         />
@@ -305,6 +322,32 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+          <span>
+            Total <strong>{totalEmployees}</strong> karyawan • Halaman{' '}
+            <strong>{page}</strong> dari <strong>{totalPages}</strong>
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -488,6 +531,21 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Kuota Cuti Tahunan (Hari)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={form.annualLeaveQuota}
+                  onChange={(e) =>
+                    setForm({ ...form, annualLeaveQuota: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">

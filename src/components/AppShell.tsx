@@ -7,10 +7,12 @@ import {
   BarChart3,
   Building2,
   CalendarClock,
+  CalendarOff,
   Clock,
   Download,
   LogOut,
   MapPin,
+  ShieldAlert,
   Users,
   Wallet,
   UserCheck,
@@ -59,14 +61,16 @@ export function AppShell({ user, children }: AppShellProps) {
       ? [
           { href: '/dashboard', label: 'Analitik', icon: BarChart3 },
           { href: '/dashboard/attendance', label: 'Absensi Tim', icon: CalendarClock },
-          { href: '/dashboard/employees', label: 'Karyawan', icon: Users },
+          { href: '/dashboard/leave', label: 'Cuti & Izin', icon: CalendarOff },
           { href: '/dashboard/overtime', label: 'Lembur', icon: Clock },
+          { href: '/dashboard/employees', label: 'Karyawan', icon: Users },
         ]
       : []),
     ...(isAdmin
       ? [
           { href: '/dashboard/payroll', label: 'Payroll', icon: Wallet },
           { href: '/dashboard/settings', label: 'Pengaturan', icon: MapPin },
+          { href: '/dashboard/audit-logs', label: 'Audit Log', icon: ShieldAlert },
         ]
       : []),
     { href: '/ess', label: 'ESS / Absen Saya', icon: UserCheck },

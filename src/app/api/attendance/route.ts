@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
-import { handleApiError, jsonOk } from '@/lib/api';
+import { handleApiError } from '@/lib/api';
 import { formatDateID, formatTimeID } from '@/lib/format';
 import { resolveSelfieUrl } from '@/lib/storage';
 
@@ -14,7 +14,9 @@ export async function GET(req: NextRequest) {
     const employeeId = params.get('employeeId');
     const departmentId = params.get('departmentId');
     const format = params.get('format');
-    const scope = params.get('scope'); // 'mine' forces own logs
+    const scope = params.get('scope');
+    const page = Math.max(1, Number(params.get('page') ?? 1));
+    const pageSize = Math.min(200, Math.max(1, Number(params.get('pageSize') ?? 25)));
 
     const where: Record<string, unknown> = {};
 
@@ -43,25 +45,23 @@ export async function GET(req: NextRequest) {
       if (departmentId) where.employee = { departmentId };
     }
 
-    const logs = await prisma.attendanceLog.findMany({
-      where,
-      orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
-      take: format === 'csv' ? 5000 : 200,
-      include: {
-        employee: {
-          select: {
-            id: true,
-            nik: true,
-            fullName: true,
-            position: true,
-            department: { select: { id: true, name: true, code: true } },
-          },
-        },
-        checkInLocation: { select: { id: true, name: true } },
-      },
-    });
-
     if (format === 'csv') {
+      const csvLogs = await prisma.attendanceLog.findMany({
+        where,
+        orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
+        take: 5000,
+        include: {
+          employee: {
+            select: {
+              nik: true,
+              fullName: true,
+              department: { select: { name: true } },
+            },
+          },
+          checkInLocation: { select: { name: true } },
+        },
+      });
+
       const header = [
         'Tanggal',
         'NIK',
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
         'Jarak (m)',
       ].join(',');
 
-      const rows = logs.map((l) =>
+      const rows = csvLogs.map((l) =>
         [
           `"${formatDateID(l.workDate)}"`,
           `"${l.employee.nik}"`,
@@ -92,8 +92,7 @@ export async function GET(req: NextRequest) {
         ].join(',')
       );
 
-      const csv = [header, ...rows].join('\n');
-      return new NextResponse(csv, {
+      return new NextResponse([header, ...rows].join('\n'), {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
@@ -101,6 +100,28 @@ export async function GET(req: NextRequest) {
         },
       });
     }
+
+    const [total, logs] = await Promise.all([
+      prisma.attendanceLog.count({ where }),
+      prisma.attendanceLog.findMany({
+        where,
+        orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              nik: true,
+              fullName: true,
+              position: true,
+              department: { select: { id: true, name: true, code: true } },
+            },
+          },
+          checkInLocation: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
 
     const resolvedLogs = await Promise.all(
       logs.map(async (log) => ({
@@ -110,7 +131,16 @@ export async function GET(req: NextRequest) {
       }))
     );
 
-    return jsonOk(resolvedLogs);
+    return NextResponse.json({
+      ok: true,
+      data: resolvedLogs,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    });
   } catch (err) {
     return handleApiError(err);
   }

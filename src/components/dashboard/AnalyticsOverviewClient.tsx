@@ -17,10 +17,14 @@ interface OverviewData {
   onTimeToday: number;
   lateToday: number;
   wfaToday: number;
+  onLeaveToday?: number;
+  isHolidayToday?: boolean;
+  holidayName?: string | null;
   absentToday: number;
   attendanceRate: number;
   pendingOvertimes: number;
   pendingCorrections?: number;
+  pendingLeaves?: number;
   trend: { date: string; onTime: number; late: number; wfa: number }[];
   departmentBreakdown: {
     id: string;
@@ -92,7 +96,9 @@ export function AnalyticsOverviewClient() {
             </span>
           </p>
           <p className="mt-1 text-xs text-emerald-600 font-medium">
-            {data.attendanceRate}% tingkat kehadiran
+            {data.isHolidayToday
+              ? `Hari Libur: ${data.holidayName}`
+              : `${data.attendanceRate}% hadir • Cuti/Izin: ${data.onLeaveToday ?? 0} • Alpha: ${data.absentToday}`}
           </p>
         </div>
 
@@ -113,10 +119,13 @@ export function AnalyticsOverviewClient() {
             <Clock className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900">
-            {data.pendingOvertimes + (data.pendingCorrections ?? 0)}
+            {data.pendingOvertimes +
+              (data.pendingCorrections ?? 0) +
+              (data.pendingLeaves ?? 0)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Lembur: {data.pendingOvertimes} • Koreksi: {data.pendingCorrections ?? 0}
+            Lembur: {data.pendingOvertimes} • Koreksi: {data.pendingCorrections ?? 0} • Cuti:{' '}
+            {data.pendingLeaves ?? 0}
           </p>
         </div>
 

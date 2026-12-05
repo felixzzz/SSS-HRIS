@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  CalendarOff,
   Camera,
   CheckCircle2,
   Clock,
@@ -13,6 +14,7 @@ import {
   Printer,
   RefreshCw,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import {
   calculateDistanceMeters,
@@ -84,6 +86,18 @@ interface CorrectionItem {
   reviewNotes: string | null;
 }
 
+interface LeaveItem {
+  id: string;
+  type: 'ANNUAL' | 'SICK' | 'PERMIT';
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason: string;
+  attachmentKey: string | null;
+  status: string;
+  reviewNotes: string | null;
+}
+
 interface PayslipItem {
   id: string;
   presentDaysCount: number;
@@ -130,9 +144,9 @@ export function EssPortalClient({
     radiusMeters: number;
   }[];
 }) {
-  const [tab, setTab] = useState<'attendance' | 'overtime' | 'payslips' | 'account'>(
-    'attendance'
-  );
+  const [tab, setTab] = useState<
+    'attendance' | 'leave' | 'overtime' | 'payslips' | 'account'
+  >('attendance');
   const [todayLog, setTodayLog] = useState<TodayLog | null>(initialTodayLog);
   const [nowClock, setNowClock] = useState<string>('');
 
@@ -162,6 +176,12 @@ export function EssPortalClient({
   const [history, setHistory] = useState<AttendanceHistoryItem[]>([]);
   const [overtimes, setOvertimes] = useState<OvertimeItem[]>([]);
   const [corrections, setCorrections] = useState<CorrectionItem[]>([]);
+  const [leaves, setLeaves] = useState<LeaveItem[]>([]);
+  const [leaveQuota, setLeaveQuota] = useState<{
+    total: number;
+    used: number;
+    remaining: number;
+  } | null>(null);
   const [payslips, setPayslips] = useState<PayslipItem[]>([]);
   const [selectedSlip, setSelectedSlip] = useState<PayslipItem | null>(null);
 
@@ -177,6 +197,17 @@ export function EssPortalClient({
   const [corrIn, setCorrIn] = useState('08:00');
   const [corrOut, setCorrOut] = useState('17:00');
   const [corrReason, setCorrReason] = useState('');
+
+  // Leave Request form
+  const [leaveType, setLeaveType] = useState<'ANNUAL' | 'SICK' | 'PERMIT'>('ANNUAL');
+  const [leaveStart, setLeaveStart] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [leaveEnd, setLeaveEnd] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [leaveReason, setLeaveReason] = useState('');
+  const [leaveAttachment, setLeaveAttachment] = useState('');
 
   // Change Password form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -233,10 +264,11 @@ export function EssPortalClient({
   }, []);
 
   const loadEssData = useCallback(async () => {
-    const [attRes, otRes, corrRes, slipRes] = await Promise.all([
+    const [attRes, otRes, corrRes, leaveRes, slipRes] = await Promise.all([
       fetch('/api/attendance?scope=mine'),
       fetch('/api/overtime?scope=mine'),
       fetch('/api/attendance/corrections?scope=mine'),
+      fetch('/api/leave?scope=mine'),
       fetch('/api/payroll/my-payslips'),
     ]);
     if (attRes.ok) {
@@ -250,6 +282,11 @@ export function EssPortalClient({
     if (corrRes.ok) {
       const j = await corrRes.json();
       setCorrections(j.data ?? []);
+    }
+    if (leaveRes.ok) {
+      const j = await leaveRes.json();
+      setLeaves(j.data?.items ?? []);
+      setLeaveQuota(j.data?.quota ?? null);
     }
     if (slipRes.ok) {
       const j = await slipRes.json();
@@ -497,6 +534,61 @@ export function EssPortalClient({
     }
   }
 
+  function handleLeaveAttachmentFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const targetWidth = Math.min(800, img.width);
+        const ratio = img.height / img.width;
+        canvas.width = targetWidth;
+        canvas.height = Math.round(targetWidth * ratio);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setLeaveAttachment(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSubmitLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: leaveType,
+          startDate: leaveStart,
+          endDate: leaveEnd,
+          reason: leaveReason,
+          ...(leaveAttachment ? { attachment: leaveAttachment } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setFeedback({ type: 'err', msg: json.error ?? 'Gagal mengajukan cuti/izin.' });
+        return;
+      }
+      setLeaveReason('');
+      setLeaveAttachment('');
+      setFeedback({
+        type: 'ok',
+        msg: 'Pengajuan cuti/izin berhasil dikirim ke atasan/HR.',
+      });
+      loadEssData();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
@@ -592,6 +684,17 @@ export function EssPortalClient({
         >
           <Camera className="h-4 w-4" />
           Absensi Hari Ini
+        </button>
+        <button
+          onClick={() => setTab('leave')}
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+            tab === 'leave'
+              ? 'bg-blue-600 text-white'
+              : 'bg-white text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <CalendarOff className="h-4 w-4" />
+          Cuti &amp; Izin
         </button>
         <button
           onClick={() => setTab('overtime')}
@@ -1374,6 +1477,178 @@ export function EssPortalClient({
                 Pilih periode slip gaji di sebelah kiri untuk melihat rincian.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: CUTI, IZIN & SAKIT */}
+      {tab === 'leave' && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-4">
+            {leaveQuota && (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4">
+                <p className="text-xs font-medium text-blue-700">
+                  Sisa Kuota Cuti Tahunan ({new Date().getFullYear()})
+                </p>
+                <p className="mt-1 text-2xl font-bold text-blue-950">
+                  {leaveQuota.remaining}{' '}
+                  <span className="text-sm font-normal text-blue-700">
+                    / {leaveQuota.total} hari
+                  </span>
+                </p>
+                <p className="text-[11px] text-blue-600 mt-0.5">
+                  Terpakai / diajukan: {leaveQuota.used} hari kerja
+                </p>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmitLeave}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <h2 className="text-base font-semibold text-slate-900">
+                Ajukan Cuti / Izin / Sakit
+              </h2>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Jenis Pengajuan
+                </label>
+                <select
+                  value={leaveType}
+                  onChange={(e) =>
+                    setLeaveType(e.target.value as 'ANNUAL' | 'SICK' | 'PERMIT')
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                >
+                  <option value="ANNUAL">Cuti Tahunan</option>
+                  <option value="SICK">Sakit</option>
+                  <option value="PERMIT">Izin Khusus</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Mulai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={leaveStart}
+                    onChange={(e) => setLeaveStart(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Sampai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={leaveEnd}
+                    onChange={(e) => setLeaveEnd(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Alasan / Keterangan
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                  placeholder="Contoh: Cuti keluarga / Istirahat sakit demam"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Lampiran Surat Dokter / Bukti (Wajib jika sakit &gt; 1 hari)
+                </label>
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                  <Upload className="h-4 w-4 text-slate-500" />
+                  {leaveAttachment ? 'Lampiran Terpilih (Klik Ganti)' : 'Pilih Foto Surat'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLeaveAttachmentFile}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                Kirim Pengajuan
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm h-fit">
+            <h2 className="text-base font-semibold text-slate-900 mb-4">
+              Riwayat Cuti, Izin &amp; Sakit Saya
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-3">Jenis</th>
+                    <th className="py-2 pr-3">Tanggal</th>
+                    <th className="py-2 pr-3">Hari Kerja</th>
+                    <th className="py-2 pr-3">Alasan</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {leaves.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-slate-400">
+                        Belum ada pengajuan cuti / izin / sakit
+                      </td>
+                    </tr>
+                  ) : (
+                    leaves.map((lv) => (
+                      <tr key={lv.id}>
+                        <td className="py-2.5 pr-3 font-medium text-slate-800">
+                          {lv.type === 'ANNUAL'
+                            ? 'Cuti Tahunan'
+                            : lv.type === 'SICK'
+                              ? 'Sakit'
+                              : 'Izin'}
+                        </td>
+                        <td className="py-2.5 pr-3 whitespace-nowrap text-xs">
+                          {formatDateID(lv.startDate)} – {formatDateID(lv.endDate)}
+                        </td>
+                        <td className="py-2.5 pr-3">{lv.days} hari</td>
+                        <td className="py-2.5 pr-3 max-w-xs truncate">{lv.reason}</td>
+                        <td className="py-2.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              lv.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : lv.status === 'REJECTED'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {lv.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

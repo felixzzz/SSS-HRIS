@@ -19,6 +19,7 @@ const updateEmployeeSchema = z.object({
   workScheduleId: z.string().optional().nullable(),
   managerId: z.string().optional().nullable(),
   allowWfa: z.boolean().optional(),
+  annualLeaveQuota: z.number().int().min(0).max(60).optional(),
   baseSalary: z.number().int().min(0).optional(),
   fixedAllowance: z.number().int().min(0).optional(),
   dailyMealAllowance: z.number().int().min(0).optional(),
@@ -83,6 +84,9 @@ export async function PATCH(
             : {}),
           ...(data.managerId !== undefined ? { managerId: data.managerId || null } : {}),
           ...(data.allowWfa !== undefined ? { allowWfa: data.allowWfa } : {}),
+          ...(data.annualLeaveQuota !== undefined
+            ? { annualLeaveQuota: data.annualLeaveQuota }
+            : {}),
           ...(data.baseSalary !== undefined ? { baseSalary: data.baseSalary } : {}),
           ...(data.fixedAllowance !== undefined
             ? { fixedAllowance: data.fixedAllowance }

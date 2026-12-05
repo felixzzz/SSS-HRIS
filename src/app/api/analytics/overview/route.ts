@@ -20,12 +20,20 @@ export async function GET() {
             employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION] },
           };
 
+    const managerScope =
+      session.role === 'MANAGER' && session.employeeId
+        ? { employee: { managerId: session.employeeId } }
+        : {};
+
     const [
       totalEmployees,
       todayLogs,
       trendLogs,
       pendingOvertimes,
       pendingCorrections,
+      pendingLeaves,
+      todayApprovedLeaves,
+      todayHoliday,
       departments,
       latestPayroll,
     ] = await Promise.all([
@@ -49,19 +57,31 @@ export async function GET() {
       prisma.overtimeRequest.count({
         where: {
           status: OvertimeStatus.PENDING,
-          ...(session.role === 'MANAGER' && session.employeeId
-            ? { employee: { managerId: session.employeeId } }
-            : {}),
+          ...managerScope,
         },
       }),
       prisma.attendanceCorrection.count({
         where: {
           status: OvertimeStatus.PENDING,
-          ...(session.role === 'MANAGER' && session.employeeId
-            ? { employee: { managerId: session.employeeId } }
-            : {}),
+          ...managerScope,
         },
       }),
+      prisma.leaveRequest.count({
+        where: {
+          status: OvertimeStatus.PENDING,
+          ...managerScope,
+        },
+      }),
+      prisma.leaveRequest.findMany({
+        where: {
+          status: OvertimeStatus.APPROVED,
+          startDate: { lte: today },
+          endDate: { gte: today },
+          employee: empScope,
+        },
+        select: { employeeId: true },
+      }),
+      prisma.holiday.findUnique({ where: { date: today } }),
       prisma.department.findMany({
         include: {
           employees: {
@@ -82,8 +102,23 @@ export async function GET() {
     const wfaToday = todayLogs.filter((l) => l.status === AttendanceStatus.WFA).length;
     const presentToday = todayLogs.length;
 
+    const checkedInIds = new Set(todayLogs.map((l) => l.employeeId));
+    const leaveIds = new Set(
+      todayApprovedLeaves
+        .map((l) => l.employeeId)
+        .filter((id) => !checkedInIds.has(id))
+    );
+    const onLeaveToday = leaveIds.size;
+    const isHolidayToday = Boolean(todayHoliday);
+    const absentToday = isHolidayToday
+      ? 0
+      : Math.max(0, totalEmployees - presentToday - onLeaveToday);
+
     // Build 7-day trend
-    const trendMap = new Map<string, { date: string; onTime: number; late: number; wfa: number }>();
+    const trendMap = new Map<
+      string,
+      { date: string; onTime: number; late: number; wfa: number }
+    >();
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
       const key = d.toISOString().slice(0, 10);
@@ -117,11 +152,15 @@ export async function GET() {
       onTimeToday,
       lateToday,
       wfaToday,
-      absentToday: Math.max(0, totalEmployees - presentToday),
+      onLeaveToday,
+      isHolidayToday,
+      holidayName: todayHoliday?.name ?? null,
+      absentToday,
       attendanceRate:
         totalEmployees > 0 ? Math.round((presentToday / totalEmployees) * 100) : 0,
       pendingOvertimes,
       pendingCorrections,
+      pendingLeaves,
       trend: Array.from(trendMap.values()),
       departmentBreakdown,
       latestPayroll: latestPayroll

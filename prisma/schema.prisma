@@ -39,6 +39,12 @@ enum OvertimeStatus {
   REJECTED
 }
 
+enum LeaveType {
+  ANNUAL
+  SICK
+  PERMIT
+}
+
 enum PayrollStatus {
   DRAFT
   FINALIZED
@@ -139,6 +145,9 @@ model Employee {
   attendanceLogs          AttendanceLog[]
   overtimeRequests        OvertimeRequest[]      @relation("OvertimeEmployee")
   reviewedOvertimes       OvertimeRequest[]      @relation("OvertimeReviewer")
+  leaveRequests           LeaveRequest[]         @relation("LeaveEmployee")
+  reviewedLeaves          LeaveRequest[]         @relation("LeaveReviewer")
+  annualLeaveQuota        Int                    @default(12)
   correctionRequests      AttendanceCorrection[] @relation("CorrectionEmployee")
   reviewedCorrections     AttendanceCorrection[] @relation("CorrectionReviewer")
   payrollItems            PayrollItem[]
@@ -223,6 +232,36 @@ model AttendanceCorrection {
 
   @@index([employeeId, workDate])
   @@index([status])
+}
+
+model LeaveRequest {
+  id             String         @id @default(cuid())
+  employeeId     String
+  type           LeaveType
+  startDate      DateTime       @db.Date
+  endDate        DateTime       @db.Date
+  days           Int
+  reason         String
+  attachmentKey  String?
+  status         OvertimeStatus @default(PENDING)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNotes    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  employee       Employee       @relation("LeaveEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy     Employee?      @relation("LeaveReviewer", fields: [reviewedById], references: [id])
+
+  @@index([employeeId, startDate])
+  @@index([status])
+}
+
+model Holiday {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  name      String
+  createdAt DateTime @default(now())
 }
 
 model PayrollPeriod {

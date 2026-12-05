@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { EmploymentStatus, UserRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -21,6 +21,7 @@ const createEmployeeSchema = z.object({
   workScheduleId: z.string().optional().nullable(),
   managerId: z.string().optional().nullable(),
   allowWfa: z.boolean().default(false),
+  annualLeaveQuota: z.number().int().min(0).max(60).default(12),
   baseSalary: z.number().int().min(0).default(0),
   fixedAllowance: z.number().int().min(0).default(0),
   dailyMealAllowance: z.number().int().min(0).default(0),
@@ -34,8 +35,11 @@ const createEmployeeSchema = z.object({
 export async function GET(req: NextRequest) {
   try {
     const session = await requireAuth(['ADMIN', 'MANAGER']);
-    const search = req.nextUrl.searchParams.get('q')?.trim() ?? '';
-    const departmentId = req.nextUrl.searchParams.get('departmentId') ?? undefined;
+    const params = req.nextUrl.searchParams;
+    const search = params.get('q')?.trim() ?? '';
+    const departmentId = params.get('departmentId') ?? undefined;
+    const page = Math.max(1, Number(params.get('page') ?? 1));
+    const pageSize = Math.min(200, Math.max(1, Number(params.get('pageSize') ?? 25)));
 
     const whereClause: Record<string, unknown> = {};
     if (departmentId) {
@@ -59,19 +63,33 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const employees = await prisma.employee.findMany({
-      where: whereClause,
-      orderBy: { fullName: 'asc' },
-      include: {
-        user: { select: { id: true, email: true, role: true, isActive: true } },
-        department: true,
-        workLocation: true,
-        workSchedule: true,
-        manager: { select: { id: true, fullName: true, nik: true } },
+    const [total, employees] = await Promise.all([
+      prisma.employee.count({ where: whereClause }),
+      prisma.employee.findMany({
+        where: whereClause,
+        orderBy: { fullName: 'asc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          user: { select: { id: true, email: true, role: true, isActive: true } },
+          department: true,
+          workLocation: true,
+          workSchedule: true,
+          manager: { select: { id: true, fullName: true, nik: true } },
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      ok: true,
+      data: employees,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
       },
     });
-
-    return jsonOk(employees);
   } catch (err) {
     return handleApiError(err);
   }
@@ -107,6 +125,7 @@ export async function POST(req: NextRequest) {
           workScheduleId: data.workScheduleId || null,
           managerId: data.managerId || null,
           allowWfa: data.allowWfa,
+          annualLeaveQuota: data.annualLeaveQuota,
           baseSalary: data.baseSalary,
           fixedAllowance: data.fixedAllowance,
           dailyMealAllowance: data.dailyMealAllowance,

@@ -1,7 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Download, Eye, MapPin, Pencil, X } from 'lucide-react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  MapPin,
+  Pencil,
+  X,
+} from 'lucide-react';
 import { formatDateID, formatTimeID } from '@/lib/format';
 
 interface AttendanceRow {
@@ -46,6 +55,9 @@ interface CorrectionRow {
 export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
   const [logs, setLogs] = useState<AttendanceRow[]>([]);
   const [corrections, setCorrections] = useState<CorrectionRow[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalLogs, setTotalLogs] = useState(0);
   const [from, setFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
@@ -66,18 +78,20 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
 
   const loadAll = useCallback(async () => {
     const [attRes, corrRes] = await Promise.all([
-      fetch(`/api/attendance?from=${from}&to=${to}`),
+      fetch(`/api/attendance?from=${from}&to=${to}&page=${page}&pageSize=25`),
       fetch('/api/attendance/corrections?status=PENDING'),
     ]);
     if (attRes.ok) {
       const j = await attRes.json();
       setLogs(j.data ?? []);
+      setTotalPages(j.pagination?.totalPages ?? 1);
+      setTotalLogs(j.pagination?.total ?? 0);
     }
     if (corrRes.ok) {
       const j = await corrRes.json();
       setCorrections(j.data ?? []);
     }
-  }, [from, to]);
+  }, [from, to, page]);
 
   useEffect(() => {
     loadAll();
@@ -226,7 +240,10 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
           <input
             type="date"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setFrom(e.target.value);
+            }}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
           />
         </div>
@@ -237,7 +254,10 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
           <input
             type="date"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setTo(e.target.value);
+            }}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
           />
         </div>
@@ -335,6 +355,32 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+          <span>
+            Total <strong>{totalLogs}</strong> log • Halaman <strong>{page}</strong>{' '}
+            dari <strong>{totalPages}</strong>
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 

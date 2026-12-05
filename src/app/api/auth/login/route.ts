@@ -7,6 +7,11 @@ import {
   verifyPassword,
 } from '@/lib/auth';
 import { handleApiError, jsonError } from '@/lib/api';
+import {
+  clearFailedLogins,
+  isLoginBlocked,
+  recordFailedLogin,
+} from '@/lib/rate-limit';
 
 const loginSchema = z.object({
   email: z.string().email('Format email tidak valid'),
@@ -17,20 +22,32 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { email, password } = loginSchema.parse(body);
+    const ip =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+
+    if (await isLoginBlocked(email, ip)) {
+      return jsonError(
+        'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.',
+        429
+      );
+    }
 
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
       include: { employee: true },
     });
 
-    if (!user || !user.isActive) {
+    const valid =
+      user && user.isActive
+        ? await verifyPassword(password, user.passwordHash)
+        : false;
+
+    if (!user || !valid) {
+      await recordFailedLogin(email, ip);
       return jsonError('Email atau password salah', 401);
     }
 
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) {
-      return jsonError('Email atau password salah', 401);
-    }
+    await clearFailedLogins(email, ip);
 
     const sessionPayload = {
       userId: user.id,
@@ -44,9 +61,7 @@ export async function POST(req: NextRequest) {
 
     const response = NextResponse.json({
       ok: true,
-      data: {
-        user: sessionPayload,
-      },
+      data: { user: sessionPayload },
     });
 
     response.cookies.set(SESSION_COOKIE_NAME, token, {

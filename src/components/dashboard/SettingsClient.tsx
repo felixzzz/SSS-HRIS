@@ -1,8 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Building2, Clock, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { formatIDR } from '@/lib/format';
+import {
+  Building2,
+  CalendarDays,
+  Clock,
+  MapPin,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatDateID, formatIDR } from '@/lib/format';
 
 interface LocationRow {
   id: string;
@@ -30,6 +39,12 @@ interface DepartmentRow {
   code: string;
   name: string;
   _count?: { employees: number };
+}
+
+interface HolidayRow {
+  id: string;
+  date: string;
+  name: string;
 }
 
 const EMPTY_LOC_FORM = {
@@ -60,6 +75,8 @@ export function SettingsClient() {
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [departments, setDepartments] = useState<DepartmentRow[]>([]);
+  const [holidays, setHolidays] = useState<HolidayRow[]>([]);
+  const [holidayForm, setHolidayForm] = useState({ date: '', name: '' });
   const [alertMsg, setAlertMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -77,14 +94,16 @@ export function SettingsClient() {
   const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [lRes, sRes, dRes] = await Promise.all([
+    const [lRes, sRes, dRes, hRes] = await Promise.all([
       fetch('/api/locations'),
       fetch('/api/schedules'),
       fetch('/api/departments'),
+      fetch('/api/holidays'),
     ]);
     if (lRes.ok) setLocations((await lRes.json()).data ?? []);
     if (sRes.ok) setSchedules((await sRes.json()).data ?? []);
     if (dRes.ok) setDepartments((await dRes.json()).data ?? []);
+    if (hRes.ok) setHolidays((await hRes.json()).data ?? []);
   }, []);
 
   useEffect(() => {
@@ -273,6 +292,29 @@ export function SettingsClient() {
     }
     if (editingDeptId === id) cancelEditDepartment();
     load();
+  }
+
+  async function submitHoliday(e: React.FormEvent) {
+    e.preventDefault();
+    setAlertMsg(null);
+    const res = await fetch('/api/holidays', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(holidayForm),
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) {
+      setAlertMsg({ type: 'err', text: j.error ?? 'Gagal menambah hari libur' });
+      return;
+    }
+    setHolidayForm({ date: '', name: '' });
+    load();
+  }
+
+  async function deleteHoliday(id: string, name: string) {
+    if (!window.confirm(`Hapus hari libur "${name}"?`)) return;
+    const res = await fetch(`/api/holidays/${id}`, { method: 'DELETE' });
+    if (res.ok) load();
   }
 
   return (
@@ -750,6 +792,83 @@ export function SettingsClient() {
                     Tambah Departemen
                   </>
                 )}
+              </button>
+            </form>
+          </div>
+
+          {/* 4. Holiday Calendar */}
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">
+              Kalender Hari Libur Nasional &amp; Cuti Bersama
+            </h2>
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {holidays.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Belum ada hari libur terdaftar.
+                </p>
+              ) : (
+                holidays.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 p-2.5 text-sm"
+                  >
+                    <div className="flex items-center gap-2">
+                      <CalendarDays className="h-4 w-4 text-rose-500" />
+                      <div>
+                        <p className="font-semibold text-slate-900 text-xs">
+                          {h.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatDateID(h.date)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteHoliday(h.id, h.name)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="Hapus hari libur"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form
+              onSubmit={submitHoliday}
+              className="space-y-3 border-t border-slate-200 pt-4 text-sm"
+            >
+              <p className="text-xs font-semibold text-slate-700">
+                Tambah Hari Libur
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="date"
+                  required
+                  value={holidayForm.date}
+                  onChange={(e) =>
+                    setHolidayForm({ ...holidayForm, date: e.target.value })
+                  }
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  required
+                  value={holidayForm.name}
+                  onChange={(e) =>
+                    setHolidayForm({ ...holidayForm, name: e.target.value })
+                  }
+                  placeholder="Nama Hari Libur (misal: Tahun Baru)"
+                  className="col-span-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Hari Libur
               </button>
             </form>
           </div>
