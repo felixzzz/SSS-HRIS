@@ -14,7 +14,7 @@ export async function GET() {
         employee: {
           include: {
             department: true,
-            workLocation: true,
+            workLocations: { orderBy: { name: 'asc' } },
             workSchedule: true,
             manager: { select: { id: true, fullName: true, nik: true } },
           },

@@ -31,7 +31,7 @@ export async function POST(
       where: { id },
       include: {
         employee: {
-          include: { workSchedule: true, workLocation: true },
+          include: { workSchedule: true, workLocations: true },
         },
       },
     });
@@ -113,18 +113,22 @@ export async function POST(
             },
           });
         } else {
+          const primaryLocation =
+            correction.employee.workLocations.find((l) => l.isActive) ??
+            correction.employee.workLocations[0] ??
+            null;
           await tx.attendanceLog.create({
             data: {
               employeeId: correction.employeeId,
               workDate: correction.workDate,
               checkInAt,
-              checkInLat: correction.employee.workLocation?.latitude ?? 0,
-              checkInLng: correction.employee.workLocation?.longitude ?? 0,
+              checkInLat: primaryLocation?.latitude ?? 0,
+              checkInLng: primaryLocation?.longitude ?? 0,
               checkInSelfie: CORRECTION_PLACEHOLDER_SELFIE,
-              checkInLocationId: correction.employee.workLocationId,
+              checkInLocationId: primaryLocation?.id ?? null,
               checkOutAt,
-              checkOutLat: correction.employee.workLocation?.latitude ?? 0,
-              checkOutLng: correction.employee.workLocation?.longitude ?? 0,
+              checkOutLat: primaryLocation?.latitude ?? 0,
+              checkOutLng: primaryLocation?.longitude ?? 0,
               status: isLate ? AttendanceStatus.LATE : AttendanceStatus.ON_TIME,
               lateMinutes,
               workDurationMinutes,

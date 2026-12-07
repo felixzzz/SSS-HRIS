@@ -17,7 +17,7 @@ const createEmployeeSchema = z.object({
   joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   employmentStatus: z.nativeEnum(EmploymentStatus).default(EmploymentStatus.ACTIVE),
   departmentId: z.string().min(1),
-  workLocationId: z.string().optional().nullable(),
+  workLocationIds: z.array(z.string()).default([]),
   workScheduleId: z.string().optional().nullable(),
   managerId: z.string().optional().nullable(),
   allowWfa: z.boolean().default(false),
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest) {
         include: {
           user: { select: { id: true, email: true, role: true, isActive: true } },
           department: true,
-          workLocation: true,
+          workLocations: { orderBy: { name: 'asc' } },
           workSchedule: true,
           manager: { select: { id: true, fullName: true, nik: true } },
         },
@@ -121,7 +121,10 @@ export async function POST(req: NextRequest) {
           joinDate: new Date(`${data.joinDate}T00:00:00.000Z`),
           employmentStatus: data.employmentStatus,
           departmentId: data.departmentId,
-          workLocationId: data.workLocationId || null,
+          workLocations:
+            data.workLocationIds.length > 0
+              ? { connect: data.workLocationIds.map((locId) => ({ id: locId })) }
+              : undefined,
           workScheduleId: data.workScheduleId || null,
           managerId: data.managerId || null,
           allowWfa: data.allowWfa,
@@ -138,7 +141,7 @@ export async function POST(req: NextRequest) {
         include: {
           user: { select: { id: true, email: true, role: true, isActive: true } },
           department: true,
-          workLocation: true,
+          workLocations: { orderBy: { name: 'asc' } },
           workSchedule: true,
         },
       });

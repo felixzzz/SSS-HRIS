@@ -17,7 +17,6 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  calculateDistanceMeters,
   findNearestWorkLocation,
   MAX_GPS_ACCURACY_METERS,
 } from '@/lib/geofence';
@@ -30,13 +29,13 @@ interface EmployeeSummary {
   position: string;
   allowWfa: boolean;
   departmentName: string;
-  workLocation: {
+  workLocations: {
     id: string;
     name: string;
     latitude: number;
     longitude: number;
     radiusMeters: number;
-  } | null;
+  }[];
   workSchedule: {
     name: string;
     startTime: string;
@@ -625,29 +624,21 @@ export function EssPortalClient({
     );
   }
 
-  const resolvedTarget = (() => {
-    if (!coords) return null;
-    if (employee.workLocation) {
-      return {
-        location: employee.workLocation,
-        distanceMeters: calculateDistanceMeters(
-          coords.lat,
-          coords.lng,
-          employee.workLocation.latitude,
-          employee.workLocation.longitude
-        ),
-      };
-    }
-    return findNearestWorkLocation(coords.lat, coords.lng, activeLocations);
-  })();
+  const candidateLocations =
+    employee.workLocations.length > 0 ? employee.workLocations : activeLocations;
 
-  const targetLocation = resolvedTarget?.location ?? employee.workLocation ?? null;
+  const resolvedTarget = coords
+    ? findNearestWorkLocation(coords.lat, coords.lng, candidateLocations)
+    : null;
+
+  const targetLocation =
+    resolvedTarget?.location ?? employee.workLocations[0] ?? null;
   const distanceMeters = resolvedTarget?.distanceMeters ?? null;
 
   const withinRadius =
     distanceMeters !== null && targetLocation
       ? distanceMeters <= targetLocation.radiusMeters
-      : activeLocations.length === 0;
+      : candidateLocations.length === 0;
 
   const isEffectiveWfa = isWfaMode || todayLog?.status === 'WFA';
   const accuracyOk = coords ? coords.accuracy <= MAX_GPS_ACCURACY_METERS : false;

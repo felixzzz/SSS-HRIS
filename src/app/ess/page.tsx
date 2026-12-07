@@ -16,7 +16,10 @@ export default async function EssPage() {
         where: { id: session.employeeId },
         include: {
           department: true,
-          workLocation: true,
+          workLocations: {
+            where: { isActive: true },
+            orderBy: { name: 'asc' },
+          },
           workSchedule: true,
         },
       })
@@ -64,16 +67,13 @@ export default async function EssPage() {
                 position: employee.position,
                 allowWfa: employee.allowWfa,
                 departmentName: employee.department.name,
-                workLocation:
-                  employee.workLocation && employee.workLocation.isActive
-                    ? {
-                        id: employee.workLocation.id,
-                        name: employee.workLocation.name,
-                        latitude: employee.workLocation.latitude,
-                        longitude: employee.workLocation.longitude,
-                        radiusMeters: employee.workLocation.radiusMeters,
-                      }
-                    : null,
+                workLocations: employee.workLocations.map((loc) => ({
+                  id: loc.id,
+                  name: loc.name,
+                  latitude: loc.latitude,
+                  longitude: loc.longitude,
+                  radiusMeters: loc.radiusMeters,
+                })),
                 workSchedule: employee.workSchedule
                   ? {
                       name: employee.workSchedule.name,

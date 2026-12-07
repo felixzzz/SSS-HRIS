@@ -46,10 +46,6 @@ export async function DELETE(
     }
 
     await prisma.$transaction(async (tx) => {
-      await tx.employee.updateMany({
-        where: { workLocationId: id },
-        data: { workLocationId: null },
-      });
       await tx.attendanceLog.updateMany({
         where: { checkInLocationId: id },
         data: { checkInLocationId: null },

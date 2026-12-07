@@ -15,7 +15,7 @@ const updateEmployeeSchema = z.object({
   position: z.string().min(2).max(100).trim().optional(),
   employmentStatus: z.nativeEnum(EmploymentStatus).optional(),
   departmentId: z.string().min(1).optional(),
-  workLocationId: z.string().optional().nullable(),
+  workLocationIds: z.array(z.string()).optional(),
   workScheduleId: z.string().optional().nullable(),
   managerId: z.string().optional().nullable(),
   allowWfa: z.boolean().optional(),
@@ -76,8 +76,12 @@ export async function PATCH(
             ? { employmentStatus: data.employmentStatus }
             : {}),
           ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
-          ...(data.workLocationId !== undefined
-            ? { workLocationId: data.workLocationId || null }
+          ...(data.workLocationIds !== undefined
+            ? {
+                workLocations: {
+                  set: data.workLocationIds.map((locId) => ({ id: locId })),
+                },
+              }
             : {}),
           ...(data.workScheduleId !== undefined
             ? { workScheduleId: data.workScheduleId || null }
@@ -111,7 +115,7 @@ export async function PATCH(
         include: {
           user: { select: { id: true, email: true, role: true, isActive: true } },
           department: true,
-          workLocation: true,
+          workLocations: { orderBy: { name: 'asc' } },
           workSchedule: true,
         },
       });

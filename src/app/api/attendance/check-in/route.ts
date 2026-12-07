@@ -4,7 +4,6 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import {
-  calculateDistanceMeters,
   evaluateCheckIn,
   findNearestWorkLocation,
   getJakartaDateString,
@@ -52,7 +51,7 @@ export async function POST(req: NextRequest) {
     const employee = await prisma.employee.findUnique({
       where: { id: session.employeeId },
       include: {
-        workLocation: true,
+        workLocations: { where: { isActive: true } },
         workSchedule: true,
       },
     });
@@ -69,40 +68,26 @@ export async function POST(req: NextRequest) {
     const scheduleStartTime = defaultSchedule?.startTime ?? '08:00';
     const gracePeriodMinutes = defaultSchedule?.gracePeriodMinutes ?? 15;
 
-    let targetLocation =
-      employee.workLocation && employee.workLocation.isActive
-        ? employee.workLocation
-        : null;
-    let distanceMeters: number | null = null;
-    let radiusMeters: number | null = null;
+    const candidateLocations =
+      employee.workLocations.length > 0
+        ? employee.workLocations
+        : await prisma.workLocation.findMany({ where: { isActive: true } });
 
-    if (targetLocation) {
-      distanceMeters = calculateDistanceMeters(
-        body.latitude,
-        body.longitude,
-        targetLocation.latitude,
-        targetLocation.longitude
+    const nearest = findNearestWorkLocation(
+      body.latitude,
+      body.longitude,
+      candidateLocations
+    );
+
+    const targetLocation = nearest?.location ?? null;
+    const distanceMeters = nearest?.distanceMeters ?? null;
+    const radiusMeters = nearest?.location.radiusMeters ?? null;
+
+    if (!targetLocation && !body.isWfaMode) {
+      return jsonError(
+        'Belum ada lokasi kantor aktif untuk validasi geofencing. Hubungi Admin/HR.',
+        400
       );
-      radiusMeters = targetLocation.radiusMeters;
-    } else {
-      const activeLocations = await prisma.workLocation.findMany({
-        where: { isActive: true },
-      });
-      const nearest = findNearestWorkLocation(
-        body.latitude,
-        body.longitude,
-        activeLocations
-      );
-      if (nearest) {
-        targetLocation = nearest.location;
-        distanceMeters = nearest.distanceMeters;
-        radiusMeters = nearest.location.radiusMeters;
-      } else if (!body.isWfaMode) {
-        return jsonError(
-          'Belum ada lokasi kantor aktif untuk validasi geofencing. Hubungi Admin/HR.',
-          400
-        );
-      }
     }
 
     const accuracyMeters =
