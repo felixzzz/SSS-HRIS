@@ -39,87 +39,112 @@ export async function PATCH(
     const { id } = await context.params;
     const data = updateEmployeeSchema.parse(await req.json());
 
-    const existing = await prisma.employee.findUnique({ where: { id } });
+    const existing = await prisma.employee.findUnique({
+      where: { id },
+      include: { user: { select: { role: true, isActive: true } } },
+    });
     if (!existing) {
       return jsonError('Karyawan tidak ditemukan', 404);
     }
+
+    const validWorkLocationIds =
+      data.workLocationIds !== undefined
+        ? (
+            await prisma.workLocation.findMany({
+              where: { id: { in: Array.from(new Set(data.workLocationIds)) } },
+              select: { id: true },
+            })
+          ).map((l) => l.id)
+        : undefined;
 
     const newPasswordHash = data.newPassword
       ? await hashPassword(data.newPassword)
       : undefined;
 
-    const updated = await prisma.$transaction(async (tx) => {
-      if (
-        data.role !== undefined ||
-        data.isActive !== undefined ||
-        newPasswordHash !== undefined
-      ) {
-        await tx.user.update({
-          where: { id: existing.userId },
-          data: {
-            ...(data.role !== undefined ? { role: data.role } : {}),
-            ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
-            ...(newPasswordHash !== undefined
-              ? { passwordHash: newPasswordHash }
-              : {}),
-          },
-        });
-      }
+    const shouldUpdateUser =
+      (data.role !== undefined && data.role !== existing.user.role) ||
+      (data.isActive !== undefined && data.isActive !== existing.user.isActive) ||
+      newPasswordHash !== undefined;
 
-      return tx.employee.update({
-        where: { id },
-        data: {
-          ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
-          ...(data.phone !== undefined ? { phone: data.phone } : {}),
-          ...(data.position !== undefined ? { position: data.position } : {}),
-          ...(data.employmentStatus !== undefined
-            ? { employmentStatus: data.employmentStatus }
-            : {}),
-          ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
-          ...(data.workLocationIds !== undefined
-            ? {
-                workLocations: {
-                  set: data.workLocationIds.map((locId) => ({ id: locId })),
-                },
-              }
-            : {}),
-          ...(data.workScheduleId !== undefined
-            ? { workScheduleId: data.workScheduleId || null }
-            : {}),
-          ...(data.managerId !== undefined ? { managerId: data.managerId || null } : {}),
-          ...(data.allowWfa !== undefined ? { allowWfa: data.allowWfa } : {}),
-          ...(data.annualLeaveQuota !== undefined
-            ? { annualLeaveQuota: data.annualLeaveQuota }
-            : {}),
-          ...(data.baseSalary !== undefined ? { baseSalary: data.baseSalary } : {}),
-          ...(data.fixedAllowance !== undefined
-            ? { fixedAllowance: data.fixedAllowance }
-            : {}),
-          ...(data.dailyMealAllowance !== undefined
-            ? { dailyMealAllowance: data.dailyMealAllowance }
-            : {}),
-          ...(data.dailyTransportAllowance !== undefined
-            ? { dailyTransportAllowance: data.dailyTransportAllowance }
-            : {}),
-          ...(data.overtimeHourlyRate !== undefined
-            ? { overtimeHourlyRate: data.overtimeHourlyRate }
-            : {}),
-          ...(data.bankName !== undefined ? { bankName: data.bankName } : {}),
-          ...(data.bankAccountNumber !== undefined
-            ? { bankAccountNumber: data.bankAccountNumber }
-            : {}),
-          ...(data.bankAccountHolder !== undefined
-            ? { bankAccountHolder: data.bankAccountHolder }
-            : {}),
-        },
-        include: {
-          user: { select: { id: true, email: true, role: true, isActive: true } },
-          department: true,
-          workLocations: { orderBy: { name: 'asc' } },
-          workSchedule: true,
-        },
-      });
-    });
+    const employeeData = {
+      ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
+      ...(data.phone !== undefined ? { phone: data.phone } : {}),
+      ...(data.position !== undefined ? { position: data.position } : {}),
+      ...(data.employmentStatus !== undefined
+        ? { employmentStatus: data.employmentStatus }
+        : {}),
+      ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
+      ...(validWorkLocationIds !== undefined
+        ? {
+            workLocations: {
+              set: validWorkLocationIds.map((locId) => ({ id: locId })),
+            },
+          }
+        : {}),
+      ...(data.workScheduleId !== undefined
+        ? { workScheduleId: data.workScheduleId || null }
+        : {}),
+      ...(data.managerId !== undefined ? { managerId: data.managerId || null } : {}),
+      ...(data.allowWfa !== undefined ? { allowWfa: data.allowWfa } : {}),
+      ...(data.annualLeaveQuota !== undefined
+        ? { annualLeaveQuota: data.annualLeaveQuota }
+        : {}),
+      ...(data.baseSalary !== undefined ? { baseSalary: data.baseSalary } : {}),
+      ...(data.fixedAllowance !== undefined
+        ? { fixedAllowance: data.fixedAllowance }
+        : {}),
+      ...(data.dailyMealAllowance !== undefined
+        ? { dailyMealAllowance: data.dailyMealAllowance }
+        : {}),
+      ...(data.dailyTransportAllowance !== undefined
+        ? { dailyTransportAllowance: data.dailyTransportAllowance }
+        : {}),
+      ...(data.overtimeHourlyRate !== undefined
+        ? { overtimeHourlyRate: data.overtimeHourlyRate }
+        : {}),
+      ...(data.bankName !== undefined ? { bankName: data.bankName } : {}),
+      ...(data.bankAccountNumber !== undefined
+        ? { bankAccountNumber: data.bankAccountNumber }
+        : {}),
+      ...(data.bankAccountHolder !== undefined
+        ? { bankAccountHolder: data.bankAccountHolder }
+        : {}),
+    };
+
+    const employeeInclude = {
+      user: { select: { id: true, email: true, role: true, isActive: true } },
+      department: true,
+      workLocations: { orderBy: { name: 'asc' as const } },
+      workSchedule: true,
+    };
+
+    const updated = shouldUpdateUser
+      ? await prisma.$transaction(
+          async (tx) => {
+            await tx.user.update({
+              where: { id: existing.userId },
+              data: {
+                ...(data.role !== undefined ? { role: data.role } : {}),
+                ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+                ...(newPasswordHash !== undefined
+                  ? { passwordHash: newPasswordHash }
+                  : {}),
+              },
+            });
+
+            return tx.employee.update({
+              where: { id },
+              data: employeeData,
+              include: employeeInclude,
+            });
+          },
+          { maxWait: 5000, timeout: 15000 }
+        )
+      : await prisma.employee.update({
+          where: { id },
+          data: employeeData,
+          include: employeeInclude,
+        });
 
     await recordAuditLog({
       actorUserId: session.userId,
