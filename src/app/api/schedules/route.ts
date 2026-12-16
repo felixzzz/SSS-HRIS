@@ -5,11 +5,15 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { handleApiError, jsonOk } from '@/lib/api';
 
+import { isOvernightShift } from '@/lib/shift';
+
 const scheduleSchema = z.object({
   name: z.string().min(2).max(120).trim(),
   workDays: z.string().regex(/^[1-7](,[1-7])*$/, 'Format hari kerja: 1,2,3,4,5'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:mm'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:mm'),
+  isOvernight: z.boolean().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().default('#2563eb'),
   gracePeriodMinutes: z.number().int().min(0).max(120),
   latePenaltyType: z.nativeEnum(LatePenaltyType),
   latePenaltyAmount: z.number().int().min(0),
@@ -32,7 +36,11 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     await requireAuth(['ADMIN']);
-    const data = scheduleSchema.parse(await req.json());
+    const parsed = scheduleSchema.parse(await req.json());
+    const data = {
+      ...parsed,
+      isOvernight: parsed.isOvernight ?? isOvernightShift(parsed.startTime, parsed.endTime),
+    };
 
     if (data.isDefault) {
       await prisma.workSchedule.updateMany({

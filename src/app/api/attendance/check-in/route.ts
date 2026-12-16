@@ -7,8 +7,8 @@ import {
   evaluateCheckIn,
   findNearestWorkLocation,
   getJakartaDateString,
-  getJakartaWorkDate,
 } from '@/lib/geofence';
+import { resolveCheckInShift } from '@/lib/shift-resolver';
 import { uploadSelfieToStorage } from '@/lib/storage';
 
 const checkInSchema = z.object({
@@ -33,20 +33,6 @@ export async function POST(req: NextRequest) {
 
     const body = checkInSchema.parse(await req.json());
     const now = new Date();
-    const workDate = getJakartaWorkDate(now);
-
-    const existing = await prisma.attendanceLog.findUnique({
-      where: {
-        employeeId_workDate: {
-          employeeId: session.employeeId,
-          workDate,
-        },
-      },
-    });
-
-    if (existing) {
-      return jsonError('Anda sudah melakukan Check-In hari ini', 409);
-    }
 
     const employee = await prisma.employee.findUnique({
       where: { id: session.employeeId },
@@ -60,13 +46,38 @@ export async function POST(req: NextRequest) {
       return jsonError('Data karyawan tidak ditemukan', 404);
     }
 
-    const defaultSchedule =
-      employee.workSchedule ??
-      (await prisma.workSchedule.findFirst({ where: { isDefault: true } })) ??
-      (await prisma.workSchedule.findFirst());
+    const resolvedShift = await resolveCheckInShift(
+      employee.id,
+      now,
+      employee.workSchedule
+    );
 
-    const scheduleStartTime = defaultSchedule?.startTime ?? '08:00';
-    const gracePeriodMinutes = defaultSchedule?.gracePeriodMinutes ?? 15;
+    if (resolvedShift.isOff) {
+      return jsonError(
+        'Anda dijadwalkan LIBUR (OFF) hari ini. Hubungi Manager/HR jika ada perubahan shift.',
+        403
+      );
+    }
+
+    const workDate = resolvedShift.workDate;
+
+    const existing = await prisma.attendanceLog.findUnique({
+      where: {
+        employeeId_workDate: {
+          employeeId: session.employeeId,
+          workDate,
+        },
+      },
+    });
+
+    if (existing) {
+      return jsonError('Anda sudah melakukan Check-In untuk shift ini', 409);
+    }
+
+    const activeSchedule = resolvedShift.schedule;
+    const scheduleStartTime = activeSchedule?.startTime ?? '08:00';
+    const scheduleEndTime = activeSchedule?.endTime ?? '17:00';
+    const gracePeriodMinutes = activeSchedule?.gracePeriodMinutes ?? 15;
 
     const candidateLocations =
       employee.workLocations.length > 0
@@ -96,6 +107,8 @@ export async function POST(req: NextRequest) {
     const evaluation = evaluateCheckIn({
       checkInTime: now,
       scheduleStartTime,
+      scheduleEndTime,
+      isOvernight: activeSchedule?.isOvernight,
       gracePeriodMinutes,
       allowWfa: employee.allowWfa,
       isWfaMode: body.isWfaMode,
@@ -116,6 +129,7 @@ export async function POST(req: NextRequest) {
     const log = await prisma.attendanceLog.create({
       data: {
         employeeId: employee.id,
+        workScheduleId: activeSchedule?.id ?? null,
         workDate,
         checkInAt: now,
         checkInLat: body.latitude,

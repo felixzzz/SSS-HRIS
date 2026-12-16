@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getJakartaWorkDate } from '@/lib/geofence';
+import { resolveCheckInShift } from '@/lib/shift-resolver';
 import { AppShell } from '@/components/AppShell';
 import { EssPortalClient } from '@/components/ess/EssPortalClient';
 
@@ -25,17 +26,22 @@ export default async function EssPage() {
       })
     : null;
 
-  const today = getJakartaWorkDate(new Date());
-  const [todayLog, activeLocations] = await Promise.all([
+  const now = new Date();
+  const today = getJakartaWorkDate(now);
+  const yesterday = getJakartaWorkDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+
+  const [todayLog, resolvedShift, activeLocations] = await Promise.all([
     employee
-      ? prisma.attendanceLog.findUnique({
+      ? prisma.attendanceLog.findFirst({
           where: {
-            employeeId_workDate: {
-              employeeId: employee.id,
-              workDate: today,
-            },
+            employeeId: employee.id,
+            OR: [{ workDate: today }, { workDate: yesterday, checkOutAt: null }],
           },
+          orderBy: { workDate: 'desc' },
         })
+      : Promise.resolve(null),
+    employee
+      ? resolveCheckInShift(employee.id, now, employee.workSchedule)
       : Promise.resolve(null),
     prisma.workLocation.findMany({
       where: { isActive: true },
@@ -48,6 +54,8 @@ export default async function EssPage() {
       },
     }),
   ]);
+
+  const effectiveSchedule = resolvedShift?.schedule ?? employee?.workSchedule ?? null;
 
   return (
     <AppShell
@@ -74,14 +82,17 @@ export default async function EssPage() {
                   longitude: loc.longitude,
                   radiusMeters: loc.radiusMeters,
                 })),
-                workSchedule: employee.workSchedule
-                  ? {
-                      name: employee.workSchedule.name,
-                      startTime: employee.workSchedule.startTime,
-                      endTime: employee.workSchedule.endTime,
-                      gracePeriodMinutes: employee.workSchedule.gracePeriodMinutes,
-                    }
-                  : null,
+                isOffToday: resolvedShift?.isOff ?? false,
+                workSchedule:
+                  !resolvedShift?.isOff && effectiveSchedule
+                    ? {
+                        name: effectiveSchedule.name,
+                        startTime: effectiveSchedule.startTime,
+                        endTime: effectiveSchedule.endTime,
+                        gracePeriodMinutes: effectiveSchedule.gracePeriodMinutes,
+                        isOvernight: effectiveSchedule.isOvernight,
+                      }
+                    : null,
               }
             : null
         }

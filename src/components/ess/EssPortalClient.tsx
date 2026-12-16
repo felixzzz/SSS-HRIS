@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarOff,
+  CalendarRange,
   Camera,
   CheckCircle2,
   Clock,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   Loader2,
   MapPin,
+  Moon,
   Pencil,
   Printer,
   RefreshCw,
@@ -18,8 +20,10 @@ import {
 } from 'lucide-react';
 import {
   findNearestWorkLocation,
+  getJakartaDateString,
   MAX_GPS_ACCURACY_METERS,
 } from '@/lib/geofence';
+import { getJakartaDayOfWeek, shiftJakartaDateString } from '@/lib/shift';
 import { formatDateID, formatIDR, formatTimeID } from '@/lib/format';
 
 interface EmployeeSummary {
@@ -36,12 +40,34 @@ interface EmployeeSummary {
     longitude: number;
     radiusMeters: number;
   }[];
+  isOffToday?: boolean;
   workSchedule: {
     name: string;
     startTime: string;
     endTime: string;
     gracePeriodMinutes: number;
+    isOvernight?: boolean;
   } | null;
+}
+
+interface EssShiftSchedule {
+  id: string;
+  name: string;
+  workDays: string;
+  startTime: string;
+  endTime: string;
+  isOvernight: boolean;
+  color: string;
+  isDefault: boolean;
+}
+
+interface EssShiftAssignment {
+  id: string;
+  shiftDate: string;
+  workScheduleId: string | null;
+  isOff: boolean;
+  notes: string | null;
+  workSchedule: EssShiftSchedule | null;
 }
 
 interface TodayLog {
@@ -144,9 +170,17 @@ export function EssPortalClient({
   }[];
 }) {
   const [tab, setTab] = useState<
-    'attendance' | 'leave' | 'overtime' | 'payslips' | 'account'
+    'attendance' | 'shifts' | 'leave' | 'overtime' | 'payslips' | 'account'
   >('attendance');
   const [todayLog, setTodayLog] = useState<TodayLog | null>(initialTodayLog);
+  const [myShiftStart, setMyShiftStart] = useState<string>(() =>
+    getJakartaDateString(new Date())
+  );
+  const [myShiftDates, setMyShiftDates] = useState<string[]>([]);
+  const [myShiftSchedules, setMyShiftSchedules] = useState<EssShiftSchedule[]>([]);
+  const [myShiftAssignments, setMyShiftAssignments] = useState<EssShiftAssignment[]>([]);
+  const [myDefaultScheduleId, setMyDefaultScheduleId] = useState<string | null>(null);
+  const [myShiftsLoading, setMyShiftsLoading] = useState<boolean>(false);
   const [nowClock, setNowClock] = useState<string>('');
 
   // GPS state (includes accuracy in meters)
@@ -296,6 +330,24 @@ export function EssPortalClient({
       }
     }
   }, [selectedSlip]);
+
+  useEffect(() => {
+    let active = true;
+    const end = shiftJakartaDateString(myShiftStart, 13);
+    fetch(`/api/shifts?mine=true&startDate=${myShiftStart}&endDate=${end}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => {
+        if (!active || !j) return;
+        setMyShiftDates(j.data?.dates ?? []);
+        setMyShiftSchedules(j.data?.schedules ?? []);
+        setMyShiftAssignments(j.data?.assignments ?? []);
+        setMyDefaultScheduleId(j.data?.employees?.[0]?.workScheduleId ?? null);
+        setMyShiftsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [myShiftStart]);
 
   useEffect(() => {
     fetchGps();
@@ -677,6 +729,17 @@ export function EssPortalClient({
           Absensi Hari Ini
         </button>
         <button
+          onClick={() => setTab('shifts')}
+          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+            tab === 'shifts'
+              ? 'bg-blue-600 text-white'
+              : 'bg-white text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <CalendarRange className="h-4 w-4" />
+          Jadwal Shift
+        </button>
+        <button
           onClick={() => setTab('leave')}
           className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
             tab === 'leave'
@@ -739,15 +802,23 @@ export function EssPortalClient({
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Status Card + GPS */}
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-slate-900">
                 Status Kehadiran Hari Ini
               </h2>
-              {employee.workSchedule && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                  Shift {employee.workSchedule.startTime} - {employee.workSchedule.endTime}
+              {employee.isOffToday ? (
+                <span className="rounded-full bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700">
+                  Libur (OFF)
                 </span>
-              )}
+              ) : employee.workSchedule ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  {employee.workSchedule.isOvernight && (
+                    <Moon className="h-3 w-3 text-indigo-600" />
+                  )}
+                  {employee.workSchedule.name} ({employee.workSchedule.startTime} -{' '}
+                  {employee.workSchedule.endTime})
+                </span>
+              ) : null}
             </div>
 
             {todayLog ? (
@@ -1701,6 +1772,139 @@ export function EssPortalClient({
               Simpan Password Baru
             </button>
           </form>
+        </div>
+      )}
+
+      {/* TAB: JADWAL SHIFT */}
+      {tab === 'shifts' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Jadwal Shift Saya (14 Hari)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Menampilkan jadwal shift harian Anda termasuk perubahan shift dan hari libur (OFF).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMyShiftStart((d) => shiftJakartaDateString(d, -14))}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                &larr; 14 Hari Sebelumnya
+              </button>
+              <button
+                type="button"
+                onClick={() => setMyShiftStart(getJakartaDateString(new Date()))}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+              >
+                Hari Ini
+              </button>
+              <button
+                type="button"
+                onClick={() => setMyShiftStart((d) => shiftJakartaDateString(d, 14))}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                14 Hari Berikutnya &rarr;
+              </button>
+            </div>
+          </div>
+
+          {myShiftsLoading ? (
+            <div className="py-8 text-center text-sm text-slate-400">
+              Memuat jadwal shift...
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {myShiftDates.map((d) => {
+                const override = myShiftAssignments.find((a) => a.shiftDate === d);
+                const defaultSch =
+                  myShiftSchedules.find((s) => s.id === myDefaultScheduleId) ??
+                  myShiftSchedules.find((s) => s.isDefault) ??
+                  myShiftSchedules[0] ??
+                  null;
+                const dow = String(
+                  getJakartaDayOfWeek(new Date(`${d}T12:00:00+07:00`))
+                );
+                const isDefaultWorkDay = defaultSch
+                  ? defaultSch.workDays
+                      .split(',')
+                      .map((x) => x.trim())
+                      .includes(dow)
+                  : false;
+
+                const isToday = d === getJakartaDateString(new Date());
+                const effectiveSch = override?.isOff
+                  ? null
+                  : override?.workSchedule ?? (isDefaultWorkDay ? defaultSch : null);
+
+                return (
+                  <div
+                    key={d}
+                    className={`rounded-xl border p-3.5 ${
+                      isToday
+                        ? 'border-blue-500 bg-blue-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        {formatDateID(`${d}T00:00:00.000Z`)}
+                      </span>
+                      {isToday && (
+                        <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          HARI INI
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2">
+                      {override?.isOff ? (
+                        <span className="inline-block rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700">
+                          OFF / Libur
+                        </span>
+                      ) : effectiveSch ? (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: effectiveSch.color || '#2563eb' }}
+                            />
+                            <span className="text-sm font-semibold text-slate-900">
+                              {effectiveSch.name}
+                            </span>
+                            {effectiveSch.isOvernight && (
+                              <Moon className="h-3.5 w-3.5 text-indigo-600" />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            Jam Kerja: <strong>{effectiveSch.startTime}</strong> –{' '}
+                            <strong>{effectiveSch.endTime}</strong> WIB
+                          </p>
+                          {override && (
+                            <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Jadwal Khusus
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">
+                          Libur Mingguan
+                        </span>
+                      )}
+                      {override?.notes && (
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Catatan: {override.notes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -95,6 +95,8 @@ model WorkSchedule {
   workDays           String          @default("1,2,3,4,5") // 1=Mon .. 7=Sun
   startTime          String          @default("08:00")     // HH:mm (24h, Asia/Jakarta)
   endTime            String          @default("17:00")     // HH:mm (24h, Asia/Jakarta)
+  isOvernight        Boolean         @default(false)
+  color              String          @default("#2563eb")
   gracePeriodMinutes Int             @default(15)
   latePenaltyType    LatePenaltyType @default(FLAT_PER_LATE)
   latePenaltyAmount  Int             @default(25000)       // IDR per late occurrence if FLAT_PER_LATE
@@ -103,6 +105,27 @@ model WorkSchedule {
   updatedAt          DateTime        @updatedAt
 
   employees          Employee[]
+  shiftAssignments   ShiftAssignment[]
+  attendanceLogs     AttendanceLog[]
+}
+
+model ShiftAssignment {
+  id             String        @id @default(cuid())
+  employeeId     String
+  workScheduleId String?
+  shiftDate      DateTime      @db.Date
+  isOff          Boolean       @default(false)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  employee       Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workSchedule   WorkSchedule? @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, shiftDate])
+  @@index([shiftDate])
+  @@index([workScheduleId])
 }
 
 model Employee {
@@ -141,6 +164,7 @@ model Employee {
   manager                 Employee?        @relation("EmployeeManager", fields: [managerId], references: [id])
   subordinates            Employee[]       @relation("EmployeeManager")
 
+  shiftAssignments        ShiftAssignment[]
   attendanceLogs          AttendanceLog[]
   overtimeRequests        OvertimeRequest[]      @relation("OvertimeEmployee")
   reviewedOvertimes       OvertimeRequest[]      @relation("OvertimeReviewer")
@@ -158,6 +182,7 @@ model Employee {
 model AttendanceLog {
   id                     String           @id @default(cuid())
   employeeId             String
+  workScheduleId         String?
   workDate               DateTime         @db.Date
   checkInAt              DateTime
   checkInLat             Float
@@ -183,6 +208,7 @@ model AttendanceLog {
   updatedAt              DateTime         @updatedAt
 
   employee               Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workSchedule           WorkSchedule?    @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
   checkInLocation        WorkLocation?    @relation(fields: [checkInLocationId], references: [id])
 
   @@unique([employeeId, workDate])

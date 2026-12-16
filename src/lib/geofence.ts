@@ -98,6 +98,8 @@ export function buildJakartaDateTime(dateStr: string, hhmm: string): Date {
 export interface EvaluateCheckInInput {
   checkInTime: Date;
   scheduleStartTime: string; // "HH:mm"
+  scheduleEndTime?: string; // "HH:mm"
+  isOvernight?: boolean;
   gracePeriodMinutes: number;
   allowWfa: boolean;
   isWfaMode: boolean;
@@ -117,6 +119,8 @@ export function evaluateCheckIn(input: EvaluateCheckInInput): EvaluateCheckInRes
   const {
     checkInTime,
     scheduleStartTime,
+    scheduleEndTime,
+    isOvernight,
     gracePeriodMinutes,
     allowWfa,
     isWfaMode,
@@ -159,7 +163,14 @@ export function evaluateCheckIn(input: EvaluateCheckInInput): EvaluateCheckInRes
 
   const checkInMinutes = getJakartaMinutesOfDay(checkInTime);
   const startMinutes = parseTimeToMinutes(scheduleStartTime);
-  const diffMinutes = checkInMinutes - startMinutes;
+  const endMinutes = scheduleEndTime ? parseTimeToMinutes(scheduleEndTime) : null;
+  const overnight = isOvernight ?? (endMinutes !== null ? endMinutes <= startMinutes : false);
+
+  let diffMinutes = checkInMinutes - startMinutes;
+  if (overnight && endMinutes !== null && checkInMinutes < endMinutes) {
+    // Check-in occurred after midnight for an overnight shift that started yesterday
+    diffMinutes = 24 * 60 - startMinutes + checkInMinutes;
+  }
 
   const isLate = diffMinutes > gracePeriodMinutes;
   const lateMinutes = isLate ? diffMinutes : 0;

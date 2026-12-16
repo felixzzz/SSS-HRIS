@@ -6,11 +6,15 @@ import { requireAuth } from '@/lib/auth';
 import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import { recordAuditLog } from '@/lib/audit';
 
+import { isOvernightShift } from '@/lib/shift';
+
 const updateScheduleSchema = z.object({
   name: z.string().min(2).max(120).trim().optional(),
   workDays: z.string().regex(/^[1-7](,[1-7])*$/).optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  isOvernight: z.boolean().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   gracePeriodMinutes: z.number().int().min(0).max(120).optional(),
   latePenaltyType: z.nativeEnum(LatePenaltyType).optional(),
   latePenaltyAmount: z.number().int().min(0).optional(),
@@ -24,9 +28,21 @@ export async function PATCH(
   try {
     const session = await requireAuth(['ADMIN']);
     const { id } = await context.params;
-    const data = updateScheduleSchema.parse(await req.json());
+    const parsed = updateScheduleSchema.parse(await req.json());
 
     const schedule = await prisma.$transaction(async (tx) => {
+      const existing = await tx.workSchedule.findUnique({ where: { id } });
+      const nextStart = parsed.startTime ?? existing?.startTime ?? '08:00';
+      const nextEnd = parsed.endTime ?? existing?.endTime ?? '17:00';
+      const data = {
+        ...parsed,
+        ...(parsed.isOvernight !== undefined
+          ? { isOvernight: parsed.isOvernight }
+          : parsed.startTime !== undefined || parsed.endTime !== undefined
+            ? { isOvernight: isOvernightShift(nextStart, nextEnd) }
+            : {}),
+      };
+
       if (data.isDefault) {
         await tx.workSchedule.updateMany({
           where: { isDefault: true, id: { not: id } },

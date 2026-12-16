@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarClock,
   CalendarOff,
+  CalendarRange,
   Clock,
   Download,
   LogOut,
@@ -61,6 +62,7 @@ export function AppShell({ user, children }: AppShellProps) {
       ? [
           { href: '/dashboard', label: 'Analitik', icon: BarChart3 },
           { href: '/dashboard/attendance', label: 'Absensi Tim', icon: CalendarClock },
+          { href: '/dashboard/shifts', label: 'Jadwal Shift', icon: CalendarRange },
           { href: '/dashboard/leave', label: 'Cuti & Izin', icon: CalendarOff },
           { href: '/dashboard/overtime', label: 'Lembur', icon: Clock },
           { href: '/dashboard/employees', label: 'Karyawan', icon: Users },

@@ -33,15 +33,18 @@ export async function POST(req: NextRequest) {
 
     const body = checkOutSchema.parse(await req.json());
     const now = new Date();
-    const workDate = getJakartaWorkDate(now);
+    const today = getJakartaWorkDate(now);
+    const yesterday = getJakartaWorkDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 
-    const log = await prisma.attendanceLog.findUnique({
+    const log = await prisma.attendanceLog.findFirst({
       where: {
-        employeeId_workDate: {
-          employeeId: session.employeeId,
-          workDate,
-        },
+        employeeId: session.employeeId,
+        OR: [
+          { workDate: today },
+          { workDate: yesterday, checkOutAt: null },
+        ],
       },
+      orderBy: { workDate: 'desc' },
       include: {
         employee: { include: { workLocations: { where: { isActive: true } } } },
       },
