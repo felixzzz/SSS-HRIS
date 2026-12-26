@@ -14,6 +14,10 @@ import {
   getTodayJakartaDateString,
   isWorkDay,
 } from '@/lib/shift';
+import {
+  DEFAULT_WORK_DAYS,
+  getIndonesiaHolidaysForMonth,
+} from '@/lib/indonesia-holidays';
 
 export type CellKind =
   | 'ON_TIME'
@@ -248,6 +252,11 @@ export async function GET(req: NextRequest) {
     ]);
 
     const holidayMap = new Map<string, string>();
+    // Seed with official Indonesia national holidays for the requested month as fallback
+    for (const ih of getIndonesiaHolidaysForMonth(bounds.month, true)) {
+      holidayMap.set(ih.date, ih.name);
+    }
+    // DB entries (custom or synced holidays) take precedence
     for (const h of holidays) {
       holidayMap.set(h.date.toISOString().slice(0, 10), h.name);
     }
@@ -390,9 +399,10 @@ export async function GET(req: NextRequest) {
         let isScheduledWorkDay = false;
         if (shiftOverride) {
           isScheduledWorkDay = !shiftOverride.isOff;
-        } else if (fallbackSchedule) {
+        } else {
+          const workDaysStr = fallbackSchedule?.workDays || DEFAULT_WORK_DAYS;
           isScheduledWorkDay = isWorkDay(
-            fallbackSchedule.workDays,
+            workDaysStr,
             new Date(`${dateStr}T12:00:00+07:00`)
           );
         }
@@ -522,10 +532,9 @@ export async function GET(req: NextRequest) {
       month: bounds.month,
       today: todayStr,
       dates,
-      holidays: holidays.map((h) => ({
-        date: h.date.toISOString().slice(0, 10),
-        name: h.name,
-      })),
+      holidays: Array.from(holidayMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, name]) => ({ date, name })),
       rows,
     });
   } catch (err) {

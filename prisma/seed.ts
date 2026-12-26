@@ -73,7 +73,7 @@ async function main() {
     schedule = await prisma.workSchedule.create({
       data: {
         name: 'Jam Kerja Reguler (08:00 - 17:00)',
-        workDays: '1,2,3,4,5',
+        workDays: '1,2,3,4,5,6',
         startTime: '08:00',
         endTime: '17:00',
         gracePeriodMinutes: 15,

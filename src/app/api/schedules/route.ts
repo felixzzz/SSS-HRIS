@@ -9,7 +9,7 @@ import { isOvernightShift } from '@/lib/shift';
 
 const scheduleSchema = z.object({
   name: z.string().min(2).max(120).trim(),
-  workDays: z.string().regex(/^[1-7](,[1-7])*$/, 'Format hari kerja: 1,2,3,4,5'),
+  workDays: z.string().regex(/^[1-7](,[1-7])*$/, 'Format hari kerja: 1,2,3,4,5,6'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:mm'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:mm'),
   isOvernight: z.boolean().optional(),

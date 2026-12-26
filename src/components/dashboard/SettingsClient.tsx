@@ -57,7 +57,7 @@ const EMPTY_LOC_FORM = {
 
 const EMPTY_SCH_FORM = {
   name: '',
-  workDays: '1,2,3,4,5',
+  workDays: '1,2,3,4,5,6',
   startTime: '08:00',
   endTime: '17:00',
   gracePeriodMinutes: 15,
@@ -315,6 +315,28 @@ export function SettingsClient() {
     if (!window.confirm(`Hapus hari libur "${name}"?`)) return;
     const res = await fetch(`/api/holidays/${id}`, { method: 'DELETE' });
     if (res.ok) load();
+  }
+
+  async function syncIndonesiaHolidays(year: number) {
+    setAlertMsg(null);
+    const res = await fetch('/api/holidays/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ year, includeCutiBersama: true }),
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) {
+      setAlertMsg({
+        type: 'err',
+        text: j.error ?? `Gagal sinkronisasi tanggal merah ${year}`,
+      });
+      return;
+    }
+    setAlertMsg({
+      type: 'ok',
+      text: `Tanggal merah Indonesia ${year} berhasil disinkronkan (${j.data.added} baru dari ${j.data.totalSource} tanggal).`,
+    });
+    load();
   }
 
   return (
@@ -665,7 +687,7 @@ export function SettingsClient() {
                   required
                   value={schForm.workDays}
                   onChange={(e) => setSchForm({ ...schForm, workDays: e.target.value })}
-                  placeholder="Hari kerja (1,2,3,4,5)"
+                  placeholder="Hari kerja (1,2,3,4,5,6)"
                   className="w-40 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
@@ -798,9 +820,23 @@ export function SettingsClient() {
 
           {/* 4. Holiday Calendar */}
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">
-              Kalender Hari Libur Nasional &amp; Cuti Bersama
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Kalender Hari Libur Nasional &amp; Cuti Bersama
+              </h2>
+              <div className="flex gap-1.5">
+                {[2026, 2027].map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => syncIndonesiaHolidays(yr)}
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    Sync RI {yr}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="space-y-2 max-h-60 overflow-y-auto">
               {holidays.length === 0 ? (
                 <p className="text-xs text-slate-400">

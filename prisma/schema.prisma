@@ -92,7 +92,7 @@ model WorkLocation {
 model WorkSchedule {
   id                 String          @id @default(cuid())
   name               String
-  workDays           String          @default("1,2,3,4,5") // 1=Mon .. 7=Sun
+  workDays           String          @default("1,2,3,4,5,6") // 1=Mon .. 7=Sun
   startTime          String          @default("08:00")     // HH:mm (24h, Asia/Jakarta)
   endTime            String          @default("17:00")     // HH:mm (24h, Asia/Jakarta)
   isOvernight        Boolean         @default(false)

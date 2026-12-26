@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
     const days = countLeaveDays(
       body.startDate,
       body.endDate,
-      schedule?.workDays ?? '1,2,3,4,5',
+      schedule?.workDays ?? '1,2,3,4,5,6',
       holidaySet
     );
     if (days < 1) {

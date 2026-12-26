@@ -6,10 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  LayoutGrid,
   Loader2,
   MapPin,
   Search,
+  UserRound,
   X,
 } from 'lucide-react';
 import { formatDateID, formatTimeID } from '@/lib/format';
@@ -96,7 +96,11 @@ interface AttendanceDetail {
   checkInLocation: { name: string } | null;
 }
 
-const DAY_SHORT = ['', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+interface DayStaffEntry {
+  employee: ReportRow['employee'];
+  cell: ReportDayCell;
+}
+
 const MONTH_NAMES = [
   'Januari',
   'Februari',
@@ -148,12 +152,12 @@ const KIND_META: Record<
   },
   HOLIDAY: {
     label: 'Libur Nasional',
-    cellClass: 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200/70',
-    badgeClass: 'bg-slate-200 text-slate-700',
-    dotClass: 'bg-slate-400',
+    cellClass: 'bg-rose-50/70 border-rose-200 text-rose-800 hover:bg-rose-100/70',
+    badgeClass: 'bg-rose-100 text-rose-800',
+    dotClass: 'bg-rose-500',
   },
   OFF: {
-    label: 'OFF / Akhir Pekan',
+    label: 'Akhir Pekan / OFF',
     cellClass: 'bg-slate-50 border-slate-200 text-slate-400',
     badgeClass: 'bg-slate-100 text-slate-600',
     dotClass: 'bg-slate-300',
@@ -197,7 +201,7 @@ export function MonthlyReportClient() {
   const [departmentId, setDepartmentId] = useState<string>('');
   const [search, setSearch] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'matrix' | 'calendar'>('matrix');
+  const [viewMode, setViewMode] = useState<'monthly' | 'employee'>('monthly');
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
 
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
@@ -271,6 +275,53 @@ export function MonthlyReportClient() {
     };
   }, [month, departmentId, debouncedSearch]);
 
+  const holidayMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of report?.holidays ?? []) {
+      map.set(h.date, h.name);
+    }
+    return map;
+  }, [report]);
+
+  // Group ONLY attended staff (logId !== null) by date for the Monthly Calendar view
+  const attendedByDate = useMemo(() => {
+    const map = new Map<string, DayStaffEntry[]>();
+    if (!report) return map;
+    for (const row of report.rows) {
+      for (const cell of row.days) {
+        if (cell.logId && cell.kind !== 'ABSENT') {
+          const list = map.get(cell.date) ?? [];
+          list.push({ employee: row.employee, cell });
+          map.set(cell.date, list);
+        }
+      }
+    }
+    // Sort by check-in time ascending within each day
+    for (const [, list] of map) {
+      list.sort((a, b) =>
+        (a.cell.checkInTime ?? '').localeCompare(b.cell.checkInTime ?? '')
+      );
+    }
+    return map;
+  }, [report]);
+
+  const monthCalendarWeeks = useMemo(() => {
+    if (!report || report.dates.length === 0) return [];
+    const firstDate = report.dates[0];
+    const firstDow = getJakartaDayOfWeek(new Date(`${firstDate}T12:00:00+07:00`)); // 1=Mon..7=Sun
+    const leadingBlanks = firstDow - 1;
+    const slots: (string | null)[] = [];
+    for (let i = 0; i < leadingBlanks; i++) slots.push(null);
+    for (const d of report.dates) slots.push(d);
+    while (slots.length % 7 !== 0) slots.push(null);
+
+    const weeks: (string | null)[][] = [];
+    for (let i = 0; i < slots.length; i += 7) {
+      weeks.push(slots.slice(i, i + 7));
+    }
+    return weeks;
+  }, [report]);
+
   const activeEmployeeRow = useMemo(() => {
     if (!report || report.rows.length === 0) return null;
     return (
@@ -278,10 +329,10 @@ export function MonthlyReportClient() {
     );
   }, [report, selectedEmpId]);
 
-  const calendarWeeks = useMemo(() => {
+  const employeeCalendarWeeks = useMemo(() => {
     if (!report || !activeEmployeeRow || report.dates.length === 0) return [];
     const firstDate = report.dates[0];
-    const firstDow = getJakartaDayOfWeek(new Date(`${firstDate}T12:00:00+07:00`)); // 1=Mon..7=Sun
+    const firstDow = getJakartaDayOfWeek(new Date(`${firstDate}T12:00:00+07:00`));
     const leadingBlanks = firstDow - 1;
     const slots: (ReportDayCell | null)[] = [];
     for (let i = 0; i < leadingBlanks; i++) slots.push(null);
@@ -294,6 +345,13 @@ export function MonthlyReportClient() {
     }
     return weeks;
   }, [report, activeEmployeeRow]);
+
+  const exportCsvUrl = useMemo(() => {
+    const params = new URLSearchParams({ month, format: 'csv' });
+    if (departmentId) params.set('departmentId', departmentId);
+    if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
+    return `/api/reports/monthly?${params.toString()}`;
+  }, [month, departmentId, debouncedSearch]);
 
   function openCellModal(employee: ReportRow['employee'], cell: ReportDayCell) {
     setSelectedCell({ employee, cell });
@@ -311,13 +369,6 @@ export function MonthlyReportClient() {
     }
   }
 
-  const exportCsvUrl = useMemo(() => {
-    const params = new URLSearchParams({ month, format: 'csv' });
-    if (departmentId) params.set('departmentId', departmentId);
-    if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
-    return `/api/reports/monthly?${params.toString()}`;
-  }, [month, departmentId, debouncedSearch]);
-
   function changeMonth(nextMonth: string) {
     setLoading(true);
     setMonth(nextMonth);
@@ -332,8 +383,8 @@ export function MonthlyReportClient() {
             Laporan Absensi Bulanan
           </h1>
           <p className="text-sm text-slate-500">
-            Rekap kehadiran bulanan dengan jam masuk/pulang, penanda telat, dan
-            kalender log per karyawan
+            Kalender kehadiran bulanan (Senin–Sabtu default, terintegrasi tanggal
+            merah Indonesia) &amp; kalender log per karyawan
           </p>
         </div>
         <a
@@ -407,27 +458,27 @@ export function MonthlyReportClient() {
           <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setViewMode('matrix')}
+              onClick={() => setViewMode('monthly')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
-                viewMode === 'matrix'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Matriks Bulanan
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('calendar')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
-                viewMode === 'calendar'
+                viewMode === 'monthly'
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <CalendarDays className="h-3.5 w-3.5" />
-              Kalender Karyawan
+              Kalender Bulanan
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('employee')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
+                viewMode === 'employee'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <UserRound className="h-3.5 w-3.5" />
+              Per Karyawan
             </button>
           </div>
         </div>
@@ -437,7 +488,9 @@ export function MonthlyReportClient() {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-semibold text-slate-600">Legenda:</span>
         {(
-          ['ON_TIME', 'LATE', 'WFA', 'LEAVE', 'HOLIDAY', 'OFF', 'ABSENT'] as CellKind[]
+          (viewMode === 'monthly'
+            ? ['ON_TIME', 'LATE', 'WFA', 'HOLIDAY', 'OFF']
+            : ['ON_TIME', 'LATE', 'WFA', 'LEAVE', 'HOLIDAY', 'OFF', 'ABSENT']) as CellKind[]
         ).map((kind) => (
           <span
             key={kind}
@@ -464,179 +517,156 @@ export function MonthlyReportClient() {
         <div className="rounded-2xl border border-slate-200 bg-white py-16 text-center text-sm text-slate-400">
           Tidak ada data karyawan untuk filter bulan ini.
         </div>
-      ) : viewMode === 'matrix' ? (
-        /* =========================
-           VIEW 1: MATRIKS BULANAN
-           ========================= */
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="sticky left-0 z-20 min-w-[180px] border-r border-slate-200 bg-slate-50 px-3 py-2.5 font-semibold text-slate-700">
-                    Karyawan
-                  </th>
-                  {report.dates.map((dateStr) => {
+      ) : viewMode === 'monthly' ? (
+        /* =========================================================
+           VIEW 1: KALENDER BULANAN (Hanya staff yang datang/absen)
+           ========================================================= */
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+          <div className="min-w-[820px]">
+            <div className="grid grid-cols-7 gap-2 pb-2 text-center text-xs font-semibold">
+              {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d, idx) => (
+                <div
+                  key={d}
+                  className={`py-1 ${idx === 6 ? 'text-rose-600' : 'text-slate-600'}`}
+                >
+                  {d}
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              {monthCalendarWeeks.map((week, wIdx) => (
+                <div key={wIdx} className="grid grid-cols-7 gap-2">
+                  {week.map((dateStr, cIdx) => {
+                    if (!dateStr) {
+                      return (
+                        <div
+                          key={`empty-${wIdx}-${cIdx}`}
+                          className="min-h-[140px] rounded-xl border border-dashed border-slate-100 bg-slate-50/40"
+                        />
+                      );
+                    }
+
                     const dow = getJakartaDayOfWeek(
                       new Date(`${dateStr}T12:00:00+07:00`)
                     );
-                    const isWeekend = dow === 6 || dow === 7;
+                    const isWeekend = dow === 7;
+                    const holidayName = holidayMap.get(dateStr) ?? null;
                     const isToday = dateStr === report.today;
-                    const holiday = report.holidays.find((h) => h.date === dateStr);
+                    const entries = attendedByDate.get(dateStr) ?? [];
+                    const lateCount = entries.filter(
+                      (e) => e.cell.kind === 'LATE'
+                    ).length;
+
+                    const cellBg = holidayName
+                      ? 'bg-rose-50/70 border-rose-200'
+                      : isWeekend
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'bg-white border-slate-200';
+
                     return (
-                      <th
+                      <div
                         key={dateStr}
-                        title={holiday ? `Libur: ${holiday.name}` : dateStr}
-                        className={`min-w-[54px] border-r border-slate-100 px-1 py-2 text-center font-semibold ${
-                          isToday
-                            ? 'bg-blue-50 text-blue-700'
-                            : holiday
-                              ? 'bg-slate-200/70 text-slate-600'
-                              : isWeekend
-                                ? 'bg-slate-100 text-slate-500'
-                                : 'text-slate-700'
+                        className={`flex min-h-[140px] flex-col rounded-xl border p-2 ${cellBg} ${
+                          isToday ? 'ring-2 ring-blue-500' : ''
                         }`}
                       >
-                        <div className="text-[10px] font-medium">
-                          {DAY_SHORT[dow]}
-                        </div>
-                        <div className="text-xs font-bold">{dateStr.slice(8, 10)}</div>
-                      </th>
-                    );
-                  })}
-                  <th className="min-w-[52px] border-l border-slate-200 bg-emerald-50/70 px-2 py-2 text-center font-semibold text-emerald-800">
-                    Hadir
-                  </th>
-                  <th className="min-w-[52px] bg-amber-50/70 px-2 py-2 text-center font-semibold text-amber-800">
-                    Telat
-                  </th>
-                  <th className="min-w-[52px] bg-indigo-50/70 px-2 py-2 text-center font-semibold text-indigo-800">
-                    Cuti
-                  </th>
-                  <th className="min-w-[52px] bg-rose-50/70 px-2 py-2 text-center font-semibold text-rose-800">
-                    Alpha
-                  </th>
-                  <th className="min-w-[68px] bg-slate-50 px-2 py-2 text-center font-semibold text-slate-700">
-                    Mnt Telat
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {report.rows.map((row) => (
-                  <tr key={row.employee.id} className="hover:bg-slate-50/50">
-                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedEmpId(row.employee.id);
-                          setViewMode('calendar');
-                        }}
-                        className="text-left group"
-                        title="Buka tampilan kalender karyawan ini"
-                      >
-                        <p className="max-w-[165px] truncate text-xs font-semibold text-slate-900 group-hover:text-blue-600 group-hover:underline">
-                          {row.employee.fullName}
-                        </p>
-                        <p className="text-[10px] text-slate-500">
-                          {row.employee.nik} • {row.employee.department.code}
-                          {row.employee.employmentStatus === 'RESIGNED'
-                            ? ' (Resign)'
-                            : ''}
-                        </p>
-                      </button>
-                    </td>
-
-                    {row.days.map((cell) => {
-                      const meta = KIND_META[cell.kind];
-                      const clickable =
-                        cell.logId !== null ||
-                        cell.kind === 'LEAVE' ||
-                        cell.kind === 'HOLIDAY' ||
-                        cell.kind === 'ABSENT';
-                      return (
-                        <td
-                          key={cell.date}
-                          className="border-r border-slate-100 p-0.5 align-middle"
-                        >
-                          <button
-                            type="button"
-                            disabled={!clickable}
-                            onClick={() => clickable && openCellModal(row.employee, cell)}
-                            title={`${row.employee.fullName} • ${cell.date} • ${meta.label}`}
-                            className={`flex h-12 w-full flex-col items-center justify-center rounded border px-0.5 text-[10px] leading-tight transition ${meta.cellClass} ${
-                              clickable ? 'cursor-pointer' : 'cursor-default'
+                        {/* Date Header */}
+                        <div className="mb-1.5 flex items-start justify-between gap-1">
+                          <span
+                            className={`text-xs font-bold ${
+                              holidayName || isWeekend
+                                ? 'text-rose-600'
+                                : isToday
+                                  ? 'text-blue-700'
+                                  : 'text-slate-800'
                             }`}
                           >
-                            {cell.logId ? (
-                              <>
-                                <span className="font-bold">
-                                  {cell.checkInTime ?? '-'}
-                                </span>
-                                <span className="opacity-80">
-                                  {cell.checkOutTime ?? '—'}
-                                </span>
-                                {cell.kind === 'LATE' && cell.lateMinutes > 0 && (
-                                  <span className="mt-0.5 rounded bg-amber-200 px-1 text-[9px] font-bold text-amber-900">
-                                    +{cell.lateMinutes}m
-                                  </span>
-                                )}
-                                {cell.kind === 'WFA' && (
-                                  <span className="text-[9px] font-bold text-sky-700">
-                                    WFA
-                                  </span>
-                                )}
-                              </>
-                            ) : cell.kind === 'LEAVE' ? (
-                              <span className="font-bold">
-                                {LEAVE_LABEL[cell.leaveType ?? ''] ?? 'Cuti'}
-                              </span>
-                            ) : cell.kind === 'HOLIDAY' ? (
-                              <span className="font-medium">Libur</span>
-                            ) : cell.kind === 'ABSENT' ? (
-                              <span className="font-bold">A</span>
-                            ) : cell.kind === 'OFF' ? (
-                              <span>OFF</span>
-                            ) : (
-                              <span>-</span>
-                            )}
-                          </button>
-                        </td>
-                      );
-                    })}
+                            {Number(dateStr.slice(8, 10))}
+                          </span>
 
-                    <td className="border-l border-slate-200 bg-emerald-50/30 px-2 text-center font-bold text-emerald-800">
-                      {row.summary.presentDays}
-                    </td>
-                    <td className="bg-amber-50/30 px-2 text-center font-bold text-amber-800">
-                      {row.summary.lateDays}
-                    </td>
-                    <td className="bg-indigo-50/30 px-2 text-center font-bold text-indigo-800">
-                      {row.summary.leaveDays}
-                    </td>
-                    <td className="bg-rose-50/30 px-2 text-center font-bold text-rose-700">
-                      {row.summary.absentDays}
-                    </td>
-                    <td className="px-2 text-center font-medium text-slate-700">
-                      {row.summary.totalLateMinutes}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                          {entries.length > 0 && (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                lateCount > 0
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {entries.length} hadir
+                              {lateCount > 0 ? ` • ${lateCount} telat` : ''}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* National Holiday Badge */}
+                        {holidayName && (
+                          <div className="mb-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-rose-800">
+                            {holidayName}
+                          </div>
+                        )}
+
+                        {/* Attended Staff List */}
+                        {entries.length > 0 ? (
+                          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto pr-0.5">
+                            {entries.map(({ employee, cell }) => {
+                              const meta = KIND_META[cell.kind];
+                              return (
+                                <button
+                                  key={`${dateStr}-${employee.id}`}
+                                  type="button"
+                                  onClick={() => openCellModal(employee, cell)}
+                                  title={`${employee.fullName} (${meta.label})`}
+                                  className={`w-full rounded-lg border px-1.5 py-1 text-left transition ${meta.cellClass}`}
+                                >
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="truncate text-[10px] font-bold">
+                                      {employee.fullName}
+                                    </span>
+                                    {cell.kind === 'LATE' && cell.lateMinutes > 0 && (
+                                      <span className="shrink-0 rounded bg-amber-200 px-1 text-[8px] font-bold text-amber-900">
+                                        +{cell.lateMinutes}m
+                                      </span>
+                                    )}
+                                    {cell.kind === 'WFA' && (
+                                      <span className="shrink-0 text-[8px] font-bold text-sky-700">
+                                        WFA
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[9px] font-medium opacity-80">
+                                    {cell.checkInTime ?? '-'} –{' '}
+                                    {cell.checkOutTime ?? '—'}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : !holidayName && !isWeekend ? (
+                          <p className="mt-auto text-[10px] text-slate-300">
+                            {dateStr < report.today ? 'Tidak ada hadir' : ''}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-500">
-            Tips: Klik <strong>nama karyawan</strong> untuk membuka{' '}
-            <strong>Kalender Bulanan</strong>, atau klik <strong>sel tanggal</strong>{' '}
-            untuk melihat detail jam &amp; foto selfie.
+          <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
+            Menampilkan <strong>hanya staff yang datang/absen</strong> pada setiap
+            tanggal. Klik kartu nama untuk melihat detail jam, lokasi GPS, dan selfie
+            (atau pindah ke Kalender Per Karyawan).
           </div>
         </div>
       ) : (
-        /* =========================
-           VIEW 2: KALENDER KARYAWAN
-           ========================= */
+        /* ====================================
+           VIEW 2: KALENDER LOG PER KARYAWAN
+           ==================================== */
         activeEmployeeRow && (
           <div className="space-y-4">
-            {/* Employee Picker & Header */}
+            {/* Employee Picker */}
             <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-3">
                 <label className="text-xs font-semibold text-slate-600">
@@ -649,7 +679,8 @@ export function MonthlyReportClient() {
                 >
                   {report.rows.map((r) => (
                     <option key={r.employee.id} value={r.employee.id}>
-                      {r.employee.fullName} ({r.employee.nik}) — {r.employee.department.name}
+                      {r.employee.fullName} ({r.employee.nik}) —{' '}
+                      {r.employee.department.name}
                     </option>
                   ))}
                 </select>
@@ -706,19 +737,22 @@ export function MonthlyReportClient() {
               </div>
             </div>
 
-            {/* Calendar Grid */}
+            {/* Employee Calendar Grid */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
               <div className="min-w-[640px]">
-                <div className="grid grid-cols-7 gap-2 pb-2 text-center text-xs font-semibold text-slate-600">
-                  {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d) => (
-                    <div key={d} className="py-1">
+                <div className="grid grid-cols-7 gap-2 pb-2 text-center text-xs font-semibold">
+                  {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d, idx) => (
+                    <div
+                      key={d}
+                      className={`py-1 ${idx === 6 ? 'text-rose-600' : 'text-slate-600'}`}
+                    >
                       {d}
                     </div>
                   ))}
                 </div>
 
                 <div className="space-y-2">
-                  {calendarWeeks.map((week, wIdx) => (
+                  {employeeCalendarWeeks.map((week, wIdx) => (
                     <div key={wIdx} className="grid grid-cols-7 gap-2">
                       {week.map((cell, cIdx) => {
                         if (!cell) {
@@ -743,7 +777,8 @@ export function MonthlyReportClient() {
                             type="button"
                             disabled={!clickable}
                             onClick={() =>
-                              clickable && openCellModal(activeEmployeeRow.employee, cell)
+                              clickable &&
+                              openCellModal(activeEmployeeRow.employee, cell)
                             }
                             className={`flex h-28 flex-col justify-between rounded-xl border p-2 text-left transition ${meta.cellClass} ${
                               isToday ? 'ring-2 ring-blue-500' : ''
@@ -787,7 +822,7 @@ export function MonthlyReportClient() {
                                 )}
                               </div>
                             ) : cell.kind === 'HOLIDAY' ? (
-                              <p className="line-clamp-2 text-[10px] font-medium text-slate-600">
+                              <p className="line-clamp-2 text-[10px] font-medium text-rose-700">
                                 {cell.holidayName}
                               </p>
                             ) : cell.kind === 'LEAVE' ? (
@@ -836,26 +871,41 @@ export function MonthlyReportClient() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                  KIND_META[selectedCell.cell.kind].badgeClass
-                }`}
-              >
-                {KIND_META[selectedCell.cell.kind].label}
-              </span>
-              {selectedCell.cell.shiftName && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                  Shift: {selectedCell.cell.shiftName}
-                  {selectedCell.cell.shiftTime
-                    ? ` (${selectedCell.cell.shiftTime})`
-                    : ''}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                    KIND_META[selectedCell.cell.kind].badgeClass
+                  }`}
+                >
+                  {KIND_META[selectedCell.cell.kind].label}
                 </span>
+                {selectedCell.cell.shiftName && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                    Shift: {selectedCell.cell.shiftName}
+                    {selectedCell.cell.shiftTime
+                      ? ` (${selectedCell.cell.shiftTime})`
+                      : ''}
+                  </span>
+                )}
+              </div>
+              {viewMode === 'monthly' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEmpId(selectedCell.employee.id);
+                    setViewMode('employee');
+                    setSelectedCell(null);
+                  }}
+                  className="text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Lihat Kalender Karyawan →
+                </button>
               )}
             </div>
 
             {selectedCell.cell.kind === 'HOLIDAY' && (
-              <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+              <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
                 Hari Libur Nasional: <strong>{selectedCell.cell.holidayName}</strong>
               </p>
             )}
