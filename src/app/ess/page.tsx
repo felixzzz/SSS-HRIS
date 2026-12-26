@@ -12,36 +12,51 @@ export default async function EssPage() {
     redirect('/login');
   }
 
-  const employee = session.employeeId
-    ? await prisma.employee.findUnique({
-        where: { id: session.employeeId },
-        include: {
-          department: true,
-          workLocations: {
-            where: { isActive: true },
-            orderBy: { name: 'asc' },
-          },
-          workSchedule: true,
-        },
-      })
-    : null;
-
   const now = new Date();
   const today = getJakartaWorkDate(now);
   const yesterday = getJakartaWorkDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 
-  const [todayLog, resolvedShift, activeLocations] = await Promise.all([
-    employee
+  const [employee, todayLog, activeLocations, companyDefault] = await Promise.all([
+    session.employeeId
+      ? prisma.employee.findUnique({
+          where: { id: session.employeeId },
+          include: {
+            department: { select: { name: true } },
+            workLocations: {
+              where: { isActive: true },
+              orderBy: { name: 'asc' },
+              select: {
+                id: true,
+                name: true,
+                latitude: true,
+                longitude: true,
+                radiusMeters: true,
+              },
+            },
+            workSchedule: true,
+            shiftAssignments: {
+              where: { shiftDate: { in: [yesterday, today] } },
+              include: { workSchedule: true },
+            },
+          },
+        })
+      : Promise.resolve(null),
+    session.employeeId
       ? prisma.attendanceLog.findFirst({
           where: {
-            employeeId: employee.id,
+            employeeId: session.employeeId,
             OR: [{ workDate: today }, { workDate: yesterday, checkOutAt: null }],
           },
           orderBy: { workDate: 'desc' },
+          select: {
+            id: true,
+            checkInAt: true,
+            checkOutAt: true,
+            status: true,
+            lateMinutes: true,
+            workDurationMinutes: true,
+          },
         })
-      : Promise.resolve(null),
-    employee
-      ? resolveCheckInShift(employee.id, now, employee.workSchedule)
       : Promise.resolve(null),
     prisma.workLocation.findMany({
       where: { isActive: true },
@@ -53,7 +68,17 @@ export default async function EssPage() {
         radiusMeters: true,
       },
     }),
+    prisma.workSchedule.findFirst({
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    }),
   ]);
+
+  const resolvedShift = employee
+    ? await resolveCheckInShift(employee.id, now, employee.workSchedule, {
+        companyDefault,
+        assignments: employee.shiftAssignments,
+      })
+    : null;
 
   const effectiveSchedule = resolvedShift?.schedule ?? employee?.workSchedule ?? null;
 

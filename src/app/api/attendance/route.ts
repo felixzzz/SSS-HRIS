@@ -101,6 +101,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const includeSelfies =
+      params.get('includeSelfies') !== 'false' &&
+      session.role !== 'EMPLOYEE' &&
+      scope !== 'mine';
+
     const [total, logs] = await Promise.all([
       prisma.attendanceLog.count({ where }),
       prisma.attendanceLog.findMany({
@@ -108,7 +113,28 @@ export async function GET(req: NextRequest) {
         orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
-        include: {
+        select: {
+          id: true,
+          employeeId: true,
+          workScheduleId: true,
+          workDate: true,
+          checkInAt: true,
+          checkOutAt: true,
+          checkInLat: true,
+          checkInLng: true,
+          checkInDistanceMeters: true,
+          checkInAccuracyMeters: true,
+          checkOutLat: true,
+          checkOutLng: true,
+          checkOutDistanceMeters: true,
+          checkOutAccuracyMeters: true,
+          checkInSelfie: includeSelfies,
+          checkOutSelfie: includeSelfies,
+          checkInLocationId: true,
+          status: true,
+          lateMinutes: true,
+          workDurationMinutes: true,
+          notes: true,
           employee: {
             select: {
               id: true,
@@ -123,13 +149,16 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
-    const resolvedLogs = await Promise.all(
-      logs.map(async (log) => ({
-        ...log,
-        checkInSelfie: (await resolveSelfieUrl(log.checkInSelfie)) ?? log.checkInSelfie,
-        checkOutSelfie: await resolveSelfieUrl(log.checkOutSelfie),
-      }))
-    );
+    const resolvedLogs = includeSelfies
+      ? await Promise.all(
+          logs.map(async (log) => ({
+            ...log,
+            checkInSelfie:
+              (await resolveSelfieUrl(log.checkInSelfie ?? null)) ?? log.checkInSelfie,
+            checkOutSelfie: await resolveSelfieUrl(log.checkOutSelfie ?? null),
+          }))
+        )
+      : logs;
 
     return NextResponse.json({
       ok: true,

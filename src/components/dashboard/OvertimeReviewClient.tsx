@@ -22,6 +22,7 @@ interface OvertimeRow {
 
 export function OvertimeReviewClient() {
   const [items, setItems] = useState<OvertimeRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{
     id: string;
     overtimeDate: string;
@@ -32,10 +33,15 @@ export function OvertimeReviewClient() {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/overtime');
-    if (res.ok) {
-      const j = await res.json();
-      setItems(j.data ?? []);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/overtime');
+      if (res.ok) {
+        const j = await res.json();
+        setItems(j.data ?? []);
+      }
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -112,7 +118,13 @@ export function OvertimeReviewClient() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.length === 0 ? (
+              {loading && items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Memuat data lembur...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
                     Belum ada pengajuan lembur

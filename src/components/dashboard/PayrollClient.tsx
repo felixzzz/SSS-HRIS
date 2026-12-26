@@ -40,6 +40,8 @@ export function PayrollClient() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [items, setItems] = useState<PayrollItemRow[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>('DRAFT');
+  const [loadingPeriods, setLoadingPeriods] = useState(true);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const [msg, setMsg] = useState('');
 
   const [newName, setNewName] = useState('');
@@ -57,22 +59,32 @@ export function PayrollClient() {
   } | null>(null);
 
   const loadPeriods = useCallback(async () => {
-    const res = await fetch('/api/payroll/periods');
-    if (res.ok) {
-      const list = (await res.json()).data ?? [];
-      setPeriods(list);
-      if (list.length > 0 && !selectedId) {
-        setSelectedId(list[0].id);
+    setLoadingPeriods(true);
+    try {
+      const res = await fetch('/api/payroll/periods');
+      if (res.ok) {
+        const list = (await res.json()).data ?? [];
+        setPeriods(list);
+        if (list.length > 0) {
+          setSelectedId((prev) => prev ?? list[0].id);
+        }
       }
+    } finally {
+      setLoadingPeriods(false);
     }
-  }, [selectedId]);
+  }, []);
 
   const loadDetail = useCallback(async (id: string) => {
-    const res = await fetch(`/api/payroll/periods/${id}`);
-    if (res.ok) {
-      const j = await res.json();
-      setItems(j.data?.items ?? []);
-      setSelectedStatus(j.data?.status ?? 'DRAFT');
+    setLoadingDetail(true);
+    try {
+      const res = await fetch(`/api/payroll/periods/${id}`);
+      if (res.ok) {
+        const j = await res.json();
+        setItems(j.data?.items ?? []);
+        setSelectedStatus(j.data?.status ?? 'DRAFT');
+      }
+    } finally {
+      setLoadingDetail(false);
     }
   }, []);
 
@@ -214,6 +226,11 @@ export function PayrollClient() {
             <h2 className="text-sm font-semibold text-slate-900 px-1">
               Daftar Periode
             </h2>
+            {loadingPeriods && periods.length === 0 && (
+              <p className="px-1 py-4 text-xs text-slate-400">
+                Memuat periode payroll...
+              </p>
+            )}
             {periods.map((p) => (
               <button
                 key={p.id}
@@ -302,7 +319,13 @@ export function PayrollClient() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {items.length === 0 ? (
+                      {loadingDetail && items.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-10 text-center text-slate-400">
+                            Memuat rincian payroll...
+                          </td>
+                        </tr>
+                      ) : items.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="py-10 text-center text-slate-400">
                             Klik &quot;Hitung / Generate Payroll&quot; untuk menghitung gaji

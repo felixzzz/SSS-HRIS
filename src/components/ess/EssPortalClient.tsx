@@ -296,13 +296,21 @@ export function EssPortalClient({
     );
   }, []);
 
-  const loadEssData = useCallback(async () => {
-    const [attRes, otRes, corrRes, leaveRes, slipRes] = await Promise.all([
+  const loadedTabsRef = useRef<Set<string>>(new Set());
+
+  const loadAttendanceTab = useCallback(async () => {
+    const attRes = await fetch('/api/attendance?scope=mine');
+    if (attRes.ok) {
+      const j = await attRes.json();
+      setHistory(j.data ?? []);
+    }
+  }, []);
+
+  const loadOvertimeTab = useCallback(async () => {
+    const [attRes, otRes, corrRes] = await Promise.all([
       fetch('/api/attendance?scope=mine'),
       fetch('/api/overtime?scope=mine'),
       fetch('/api/attendance/corrections?scope=mine'),
-      fetch('/api/leave?scope=mine'),
-      fetch('/api/payroll/my-payslips'),
     ]);
     if (attRes.ok) {
       const j = await attRes.json();
@@ -316,22 +324,43 @@ export function EssPortalClient({
       const j = await corrRes.json();
       setCorrections(j.data ?? []);
     }
+  }, []);
+
+  const loadLeaveTab = useCallback(async () => {
+    const leaveRes = await fetch('/api/leave?scope=mine');
     if (leaveRes.ok) {
       const j = await leaveRes.json();
       setLeaves(j.data?.items ?? []);
       setLeaveQuota(j.data?.quota ?? null);
     }
+  }, []);
+
+  const loadPayslipsTab = useCallback(async () => {
+    const slipRes = await fetch('/api/payroll/my-payslips');
     if (slipRes.ok) {
       const j = await slipRes.json();
       const list = j.data ?? [];
       setPayslips(list);
-      if (list.length > 0 && !selectedSlip) {
-        setSelectedSlip(list[0]);
+      if (list.length > 0) {
+        setSelectedSlip((prev) => prev ?? list[0]);
       }
     }
-  }, [selectedSlip]);
+  }, []);
+
+  const loadEssData = useCallback(async () => {
+    if (tab === 'overtime') {
+      await loadOvertimeTab();
+    } else if (tab === 'leave') {
+      await loadLeaveTab();
+    } else if (tab === 'payslips') {
+      await loadPayslipsTab();
+    } else if (tab === 'attendance') {
+      await loadAttendanceTab();
+    }
+  }, [tab, loadAttendanceTab, loadOvertimeTab, loadLeaveTab, loadPayslipsTab]);
 
   useEffect(() => {
+    if (tab !== 'shifts') return;
     let active = true;
     const end = shiftJakartaDateString(myShiftStart, 13);
     fetch(`/api/shifts?mine=true&startDate=${myShiftStart}&endDate=${end}`)
@@ -347,17 +376,59 @@ export function EssPortalClient({
     return () => {
       active = false;
     };
-  }, [myShiftStart]);
+  }, [tab, myShiftStart]);
+
+  useEffect(() => {
+    if (tab === 'attendance' || tab === 'shifts' || tab === 'account') return;
+    if (loadedTabsRef.current.has(tab)) return;
+    loadedTabsRef.current.add(tab);
+    let active = true;
+    if (tab === 'overtime') {
+      Promise.all([
+        fetch('/api/attendance?scope=mine').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/overtime?scope=mine').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/attendance/corrections?scope=mine').then((r) =>
+          r.ok ? r.json() : null
+        ),
+      ]).then(([att, ot, corr]) => {
+        if (!active) return;
+        if (att) setHistory(att.data ?? []);
+        if (ot) setOvertimes(ot.data ?? []);
+        if (corr) setCorrections(corr.data ?? []);
+      });
+    } else if (tab === 'leave') {
+      fetch('/api/leave?scope=mine')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!active || !j) return;
+          setLeaves(j.data?.items ?? []);
+          setLeaveQuota(j.data?.quota ?? null);
+        });
+    } else if (tab === 'payslips') {
+      fetch('/api/payroll/my-payslips')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!active || !j) return;
+          const list = j.data ?? [];
+          setPayslips(list);
+          if (list.length > 0) {
+            setSelectedSlip((prev) => prev ?? list[0]);
+          }
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   useEffect(() => {
     fetchGps();
-    loadEssData();
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [fetchGps, loadEssData]);
+  }, [fetchGps]);
 
   async function startCamera() {
     setCameraError('');

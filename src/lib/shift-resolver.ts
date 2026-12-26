@@ -15,22 +15,15 @@ export interface ResolvedShift {
   schedule: WorkSchedule | null;
 }
 
-export async function resolveShiftForDate(
-  employeeId: string,
+function resolveFromPrefetched(
   dateStr: string,
+  assignment: (Awaited<ReturnType<typeof prisma.shiftAssignment.findUnique>> & {
+    workSchedule: WorkSchedule | null;
+  }) | null,
   employeeWorkSchedule: WorkSchedule | null,
   companyDefaultSchedule: WorkSchedule | null
-): Promise<ResolvedShift> {
+): ResolvedShift {
   const workDate = new Date(`${dateStr}T00:00:00.000Z`);
-  const assignment = await prisma.shiftAssignment.findUnique({
-    where: {
-      employeeId_shiftDate: {
-        employeeId,
-        shiftDate: workDate,
-      },
-    },
-    include: { workSchedule: true },
-  });
 
   if (assignment) {
     if (assignment.isOff) {
@@ -82,6 +75,31 @@ export async function resolveShiftForDate(
   };
 }
 
+export async function resolveShiftForDate(
+  employeeId: string,
+  dateStr: string,
+  employeeWorkSchedule: WorkSchedule | null,
+  companyDefaultSchedule: WorkSchedule | null
+): Promise<ResolvedShift> {
+  const workDate = new Date(`${dateStr}T00:00:00.000Z`);
+  const assignment = await prisma.shiftAssignment.findUnique({
+    where: {
+      employeeId_shiftDate: {
+        employeeId,
+        shiftDate: workDate,
+      },
+    },
+    include: { workSchedule: true },
+  });
+
+  return resolveFromPrefetched(
+    dateStr,
+    assignment,
+    employeeWorkSchedule,
+    companyDefaultSchedule
+  );
+}
+
 /**
  * Resolves the effective shift and workDate for a Check-In happening at `now`,
  * accounting for both ShiftAssignment overrides and overnight shifts from yesterday.
@@ -89,18 +107,43 @@ export async function resolveShiftForDate(
 export async function resolveCheckInShift(
   employeeId: string,
   now: Date,
-  employeeWorkSchedule: WorkSchedule | null
+  employeeWorkSchedule: WorkSchedule | null,
+  prefetched?: {
+    companyDefault?: WorkSchedule | null;
+    assignments?: (Awaited<ReturnType<typeof prisma.shiftAssignment.findUnique>> & {
+      workSchedule: WorkSchedule | null;
+    })[];
+  }
 ): Promise<ResolvedShift> {
-  const companyDefault =
-    (await prisma.workSchedule.findFirst({ where: { isDefault: true } })) ??
-    (await prisma.workSchedule.findFirst({ orderBy: { createdAt: 'asc' } }));
-
   const todayStr = getJakartaDateString(now);
   const yesterdayStr = shiftJakartaDateString(todayStr, -1);
+  const todayDate = new Date(`${todayStr}T00:00:00.000Z`);
+  const yesterdayDate = new Date(`${yesterdayStr}T00:00:00.000Z`);
 
-  const yesterdayShift = await resolveShiftForDate(
-    employeeId,
+  const [companyDefault, assignments] = await Promise.all([
+    prefetched && 'companyDefault' in prefetched
+      ? Promise.resolve(prefetched.companyDefault ?? null)
+      : prisma.workSchedule.findFirst({
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        }),
+    prefetched?.assignments
+      ? Promise.resolve(prefetched.assignments)
+      : prisma.shiftAssignment.findMany({
+          where: {
+            employeeId,
+            shiftDate: { in: [yesterdayDate, todayDate] },
+          },
+          include: { workSchedule: true },
+        }),
+  ]);
+
+  const assignmentByDate = new Map(
+    assignments.map((a) => [a.shiftDate.toISOString().slice(0, 10), a])
+  );
+
+  const yesterdayShift = resolveFromPrefetched(
     yesterdayStr,
+    assignmentByDate.get(yesterdayStr) ?? null,
     employeeWorkSchedule,
     companyDefault
   );
@@ -128,5 +171,10 @@ export async function resolveCheckInShift(
     }
   }
 
-  return resolveShiftForDate(employeeId, todayStr, employeeWorkSchedule, companyDefault);
+  return resolveFromPrefetched(
+    todayStr,
+    assignmentByDate.get(todayStr) ?? null,
+    employeeWorkSchedule,
+    companyDefault
+  );
 }

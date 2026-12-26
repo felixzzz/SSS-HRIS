@@ -43,7 +43,9 @@ export async function GET() {
           workDate: today,
           employee: empScope,
         },
-        include: {
+        select: {
+          employeeId: true,
+          status: true,
           employee: { select: { departmentId: true } },
         },
       }),

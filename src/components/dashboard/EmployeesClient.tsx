@@ -37,6 +37,8 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
   const [locations, setLocations] = useState<OptionItem[]>([]);
   const [schedules, setSchedules] = useState<OptionItem[]>([]);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalEmployees, setTotalEmployees] = useState(0);
@@ -69,38 +71,63 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
     bankAccountNumber: '',
   });
 
-  const loadAll = useCallback(async () => {
-    const [empRes, deptRes, locRes, schRes] = await Promise.all([
-      fetch(`/api/employees?q=${encodeURIComponent(query)}&page=${page}&pageSize=25`),
+  const loadEmployees = useCallback(async () => {
+    setLoading(true);
+    try {
+      const empRes = await fetch(
+        `/api/employees?q=${encodeURIComponent(debouncedQuery)}&page=${page}&pageSize=25`
+      );
+      if (empRes.ok) {
+        const j = await empRes.json();
+        setEmployees(j.data ?? []);
+        setTotalPages(j.pagination?.totalPages ?? 1);
+        setTotalEmployees(j.pagination?.total ?? 0);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedQuery, page]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
       fetch('/api/departments'),
       fetch('/api/locations'),
       fetch('/api/schedules'),
-    ]);
-    if (empRes.ok) {
-      const j = await empRes.json();
-      setEmployees(j.data ?? []);
-      setTotalPages(j.pagination?.totalPages ?? 1);
-      setTotalEmployees(j.pagination?.total ?? 0);
-    }
-    if (deptRes.ok) {
-      const d = (await deptRes.json()).data ?? [];
-      setDepartments(d);
-      setForm((f) => ({ ...f, departmentId: f.departmentId || d[0]?.id || '' }));
-    }
-    if (locRes.ok) {
-      const l = (await locRes.json()).data ?? [];
-      setLocations(l);
-    }
-    if (schRes.ok) {
-      const s = (await schRes.json()).data ?? [];
-      setSchedules(s);
-      setForm((f) => ({ ...f, workScheduleId: f.workScheduleId || s[0]?.id || '' }));
-    }
-  }, [query, page]);
+    ]).then(async ([deptRes, locRes, schRes]) => {
+      if (!active) return;
+      if (deptRes.ok) {
+        const d = (await deptRes.json()).data ?? [];
+        setDepartments(d);
+        setForm((f) => ({ ...f, departmentId: f.departmentId || d[0]?.id || '' }));
+      }
+      if (locRes.ok) {
+        const l = (await locRes.json()).data ?? [];
+        setLocations(l);
+      }
+      if (schRes.ok) {
+        const s = (await schRes.json()).data ?? [];
+        setSchedules(s);
+        setForm((f) => ({ ...f, workScheduleId: f.workScheduleId || s[0]?.id || '' }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    loadEmployees();
+  }, [loadEmployees]);
+
+  const loadAll = loadEmployees;
 
   function openCreateModal() {
     setEditingId(null);
@@ -268,7 +295,26 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {employees.map((emp) => (
+              {loading && employees.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={isAdmin ? 7 : 6}
+                    className="py-10 text-center text-slate-400"
+                  >
+                    Memuat data karyawan...
+                  </td>
+                </tr>
+              ) : employees.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={isAdmin ? 7 : 6}
+                    className="py-10 text-center text-slate-400"
+                  >
+                    Tidak ada karyawan ditemukan
+                  </td>
+                </tr>
+              ) : (
+                employees.map((emp) => (
                 <tr key={emp.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <p className="font-semibold text-slate-900">{emp.fullName}</p>
@@ -331,7 +377,8 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                     </td>
                   )}
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

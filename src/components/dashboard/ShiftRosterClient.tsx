@@ -103,6 +103,7 @@ export function ShiftRosterClient({ userRole }: ShiftRosterClientProps) {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [departmentId, setDepartmentId] = useState<string>('');
   const [search, setSearch] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   const [dates, setDates] = useState<string[]>([]);
   const [schedules, setSchedules] = useState<ScheduleTemplate[]>([]);
@@ -134,9 +135,10 @@ export function ShiftRosterClient({ userRole }: ShiftRosterClientProps) {
   const [bulkNotes, setBulkNotes] = useState<string>('');
 
   const loadRoster = useCallback(async () => {
+    setLoading(true);
     const params = new URLSearchParams({ startDate, endDate });
     if (departmentId) params.set('departmentId', departmentId);
-    if (search.trim()) params.set('q', search.trim());
+    if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
 
     const res = await fetch(`/api/shifts?${params.toString()}`);
     const json = await res.json();
@@ -149,7 +151,14 @@ export function ShiftRosterClient({ userRole }: ShiftRosterClientProps) {
       setAlertMsg({ type: 'err', text: json.error ?? 'Gagal memuat roster shift' });
     }
     setLoading(false);
-  }, [startDate, endDate, departmentId, search]);
+  }, [startDate, endDate, departmentId, debouncedSearch]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let active = true;
@@ -167,7 +176,7 @@ export function ShiftRosterClient({ userRole }: ShiftRosterClientProps) {
     let active = true;
     const params = new URLSearchParams({ startDate, endDate });
     if (departmentId) params.set('departmentId', departmentId);
-    if (search.trim()) params.set('q', search.trim());
+    if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
 
     fetch(`/api/shifts?${params.toString()}`)
       .then(async (res) => ({ ok: res.ok, json: await res.json() }))
@@ -187,7 +196,7 @@ export function ShiftRosterClient({ userRole }: ShiftRosterClientProps) {
     return () => {
       active = false;
     };
-  }, [startDate, endDate, departmentId, search]);
+  }, [startDate, endDate, departmentId, debouncedSearch]);
 
   const scheduleMap = useMemo(() => {
     const map = new Map<string, ScheduleTemplate>();

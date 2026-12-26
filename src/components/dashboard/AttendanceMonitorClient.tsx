@@ -55,6 +55,7 @@ interface CorrectionRow {
 export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
   const [logs, setLogs] = useState<AttendanceRow[]>([]);
   const [corrections, setCorrections] = useState<CorrectionRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalLogs, setTotalLogs] = useState(0);
@@ -76,26 +77,42 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
   } | null>(null);
   const [editError, setEditError] = useState('');
 
-  const loadAll = useCallback(async () => {
-    const [attRes, corrRes] = await Promise.all([
-      fetch(`/api/attendance?from=${from}&to=${to}&page=${page}&pageSize=25`),
-      fetch('/api/attendance/corrections?status=PENDING'),
-    ]);
-    if (attRes.ok) {
-      const j = await attRes.json();
-      setLogs(j.data ?? []);
-      setTotalPages(j.pagination?.totalPages ?? 1);
-      setTotalLogs(j.pagination?.total ?? 0);
+  const loadLogs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const attRes = await fetch(
+        `/api/attendance?from=${from}&to=${to}&page=${page}&pageSize=25`
+      );
+      if (attRes.ok) {
+        const j = await attRes.json();
+        setLogs(j.data ?? []);
+        setTotalPages(j.pagination?.totalPages ?? 1);
+        setTotalLogs(j.pagination?.total ?? 0);
+      }
+    } finally {
+      setLoading(false);
     }
+  }, [from, to, page]);
+
+  const loadCorrections = useCallback(async () => {
+    const corrRes = await fetch('/api/attendance/corrections?status=PENDING');
     if (corrRes.ok) {
       const j = await corrRes.json();
       setCorrections(j.data ?? []);
     }
-  }, [from, to, page]);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    await Promise.all([loadLogs(), loadCorrections()]);
+  }, [loadLogs, loadCorrections]);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    loadLogs();
+  }, [loadLogs]);
+
+  useEffect(() => {
+    loadCorrections();
+  }, [loadCorrections]);
 
   async function reviewCorrection(id: string, decision: 'APPROVED' | 'REJECTED') {
     const res = await fetch(`/api/attendance/corrections/${id}/review`, {
@@ -279,7 +296,13 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {logs.length === 0 ? (
+              {loading && logs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Memuat data absensi...
+                  </td>
+                </tr>
+              ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
                     Tidak ada data absensi pada rentang tanggal ini

@@ -28,13 +28,19 @@ const TYPE_LABEL: Record<string, string> = {
 
 export function LeaveReviewClient() {
   const [items, setItems] = useState<LeaveRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/leave');
-    if (res.ok) {
-      const j = await res.json();
-      setItems(j.data?.items ?? []);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/leave');
+      if (res.ok) {
+        const j = await res.json();
+        setItems(j.data?.items ?? []);
+      }
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -79,7 +85,13 @@ export function LeaveReviewClient() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.length === 0 ? (
+              {loading && items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Memuat data cuti &amp; izin...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
                     Belum ada pengajuan cuti / izin / sakit

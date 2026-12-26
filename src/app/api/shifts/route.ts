@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
     const startDbDate = new Date(`${startDate}T00:00:00.000Z`);
     const endDbDate = new Date(`${endDate}T00:00:00.000Z`);
 
-    const [schedules, employees] = await Promise.all([
+    const [schedules, employees, assignments] = await Promise.all([
       prisma.workSchedule.findMany({
         orderBy: [{ isDefault: 'desc' }, { startTime: 'asc' }],
       }),
@@ -108,21 +108,16 @@ export async function GET(req: NextRequest) {
           department: { select: { id: true, name: true, code: true } },
         },
       }),
+      prisma.shiftAssignment.findMany({
+        where: {
+          shiftDate: { gte: startDbDate, lte: endDbDate },
+          employee: employeeWhere,
+        },
+        include: {
+          workSchedule: true,
+        },
+      }),
     ]);
-
-    const employeeIds = employees.map((e) => e.id);
-    const assignments =
-      employeeIds.length > 0
-        ? await prisma.shiftAssignment.findMany({
-            where: {
-              employeeId: { in: employeeIds },
-              shiftDate: { gte: startDbDate, lte: endDbDate },
-            },
-            include: {
-              workSchedule: true,
-            },
-          })
-        : [];
 
     return jsonOk({
       startDate,

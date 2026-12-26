@@ -13,25 +13,33 @@ const createPeriodSchema = z.object({
 export async function GET() {
   try {
     await requireAuth(['ADMIN']);
-    const periods = await prisma.payrollPeriod.findMany({
-      orderBy: { startDate: 'desc' },
-      include: {
-        _count: { select: { items: true } },
-        items: { select: { netSalary: true } },
-      },
-    });
+    const [periods, itemStats] = await Promise.all([
+      prisma.payrollPeriod.findMany({
+        orderBy: { startDate: 'desc' },
+      }),
+      prisma.payrollItem.groupBy({
+        by: ['periodId'],
+        _count: { _all: true },
+        _sum: { netSalary: true },
+      }),
+    ]);
 
-    const formatted = periods.map((p) => ({
-      id: p.id,
-      name: p.name,
-      startDate: p.startDate,
-      endDate: p.endDate,
-      status: p.status,
-      finalizedAt: p.finalizedAt,
-      paidAt: p.paidAt,
-      employeeCount: p._count.items,
-      totalNetPayroll: p.items.reduce((acc, i) => acc + i.netSalary, 0),
-    }));
+    const statsMap = new Map(itemStats.map((s) => [s.periodId, s]));
+
+    const formatted = periods.map((p) => {
+      const stat = statsMap.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        startDate: p.startDate,
+        endDate: p.endDate,
+        status: p.status,
+        finalizedAt: p.finalizedAt,
+        paidAt: p.paidAt,
+        employeeCount: stat?._count._all ?? 0,
+        totalNetPayroll: stat?._sum.netSalary ?? 0,
+      };
+    });
 
     return jsonOk(formatted);
   } catch (err) {
