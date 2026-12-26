@@ -6,6 +6,65 @@ import { requireAuth } from '@/lib/auth';
 import { handleApiError, jsonError, jsonOk } from '@/lib/api';
 import { buildJakartaDateTime, parseTimeToMinutes } from '@/lib/geofence';
 import { recordAuditLog } from '@/lib/audit';
+import { resolveSelfieUrl } from '@/lib/storage';
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireAuth();
+    const { id } = await context.params;
+
+    const log = await prisma.attendanceLog.findUnique({
+      where: { id },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            nik: true,
+            fullName: true,
+            position: true,
+            managerId: true,
+            department: { select: { name: true, code: true } },
+          },
+        },
+        checkInLocation: { select: { id: true, name: true } },
+        workSchedule: {
+          select: { id: true, name: true, startTime: true, endTime: true, isOvernight: true },
+        },
+      },
+    });
+
+    if (!log) {
+      return jsonError('Log absensi tidak ditemukan', 404);
+    }
+
+    if (session.role === 'EMPLOYEE' && log.employeeId !== session.employeeId) {
+      return jsonError('Forbidden', 403);
+    }
+    if (
+      session.role === 'MANAGER' &&
+      log.employeeId !== session.employeeId &&
+      log.employee.managerId !== session.employeeId
+    ) {
+      return jsonError('Forbidden', 403);
+    }
+
+    const [checkInSelfie, checkOutSelfie] = await Promise.all([
+      resolveSelfieUrl(log.checkInSelfie),
+      resolveSelfieUrl(log.checkOutSelfie),
+    ]);
+
+    return jsonOk({
+      ...log,
+      checkInSelfie: checkInSelfie ?? log.checkInSelfie,
+      checkOutSelfie,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
 
 const editAttendanceSchema = z.object({
   checkInTime: z.string().regex(/^\d{2}:\d{2}$/),
