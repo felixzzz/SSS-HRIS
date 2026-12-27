@@ -102,20 +102,10 @@ export async function GET(req: NextRequest) {
 
     const andConditions: Record<string, unknown>[] = [
       {
-        OR: [
-          {
-            employmentStatus: {
-              in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION],
-            },
-          },
-          {
-            attendanceLogs: {
-              some: {
-                workDate: { gte: bounds.startDbDate, lte: bounds.endDbDate },
-              },
-            },
-          },
-        ],
+        employmentStatus: {
+          in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION],
+        },
+        user: { isActive: true },
       },
     ];
 

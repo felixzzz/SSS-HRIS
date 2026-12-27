@@ -15,9 +15,11 @@ export async function GET() {
         ? {
             OR: [{ managerId: session.employeeId }, { id: session.employeeId }],
             employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION] },
+            user: { isActive: true },
           }
         : {
             employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION] },
+            user: { isActive: true },
           };
 
     const managerScope =

@@ -354,15 +354,22 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                     {formatIDR(emp.overtimeHourlyRate)}
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                        emp.employmentStatus === 'RESIGNED'
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-emerald-100 text-emerald-700'
-                      }`}
-                    >
-                      {emp.employmentStatus}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          emp.employmentStatus === 'RESIGNED'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {emp.employmentStatus}
+                      </span>
+                      {!emp.user.isActive && (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                          NONAKTIF
+                        </span>
+                      )}
+                    </div>
                   </td>
                   {isAdmin && (
                     <td className="px-4 py-3">

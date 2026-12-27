@@ -36,13 +36,19 @@ export async function GET(req: NextRequest) {
           { id: session.employeeId ?? '__none__' },
         ],
         ...(departmentId ? { departmentId } : {}),
+        employmentStatus: { in: ['ACTIVE', 'PROBATION'] },
+        user: { isActive: true },
       };
       if (employeeId) {
         where.employeeId = employeeId;
       }
     } else {
       if (employeeId) where.employeeId = employeeId;
-      if (departmentId) where.employee = { departmentId };
+      where.employee = {
+        ...(departmentId ? { departmentId } : {}),
+        employmentStatus: { in: ['ACTIVE', 'PROBATION'] },
+        user: { isActive: true },
+      };
     }
 
     if (format === 'csv') {

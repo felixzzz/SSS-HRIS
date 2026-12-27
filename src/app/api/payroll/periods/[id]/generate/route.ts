@@ -35,6 +35,7 @@ export async function POST(
     const employees = await prisma.employee.findMany({
       where: {
         employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION] },
+        user: { isActive: true },
       },
       include: { workSchedule: true },
     });

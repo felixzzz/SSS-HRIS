@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
 
     const employeeWhere: Record<string, unknown> = {
       employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.PROBATION] },
+      user: { isActive: true },
     };
 
     if (mineOnly) {
