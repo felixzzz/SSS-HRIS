@@ -66,6 +66,7 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
   });
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [previewLog, setPreviewLog] = useState<AttendanceRow | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [editLog, setEditLog] = useState<{
     id: string;
     employeeName: string;
@@ -81,7 +82,7 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
     setLoading(true);
     try {
       const attRes = await fetch(
-        `/api/attendance?from=${from}&to=${to}&page=${page}&pageSize=25`
+        `/api/attendance?from=${from}&to=${to}&page=${page}&pageSize=25&includeSelfies=false`
       );
       if (attRes.ok) {
         const j = await attRes.json();
@@ -122,6 +123,31 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
     });
     if (res.ok) {
       loadAll();
+    }
+  }
+
+  async function openSelfieModal(log: AttendanceRow) {
+    setPreviewLog(log);
+    if (log.checkInSelfie) return;
+    setPreviewLoading(true);
+    try {
+      const res = await fetch(`/api/attendance/${log.id}`);
+      if (res.ok) {
+        const j = await res.json();
+        if (j.ok && j.data) {
+          setPreviewLog((prev) =>
+            prev && prev.id === log.id
+              ? {
+                  ...prev,
+                  checkInSelfie: j.data.checkInSelfie,
+                  checkOutSelfie: j.data.checkOutSelfie,
+                }
+              : prev
+          );
+        }
+      }
+    } finally {
+      setPreviewLoading(false);
     }
   }
 
@@ -355,7 +381,7 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setPreviewLog(log)}
+                          onClick={() => openSelfieModal(log)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                         >
                           <Eye className="h-3.5 w-3.5" />
@@ -433,28 +459,42 @@ export function AttendanceMonitorClient({ isAdmin }: { isAdmin: boolean }) {
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <p className="text-xs font-medium text-slate-600 mb-1">
-                  Selfie Check-In ({formatTimeID(previewLog.checkInAt)})
-                </p>
-                <img
-                  src={previewLog.checkInSelfie}
-                  alt="Selfie Check-In"
-                  className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
-                />
-              </div>
-              {previewLog.checkOutSelfie && (
-                <div>
-                  <p className="text-xs font-medium text-slate-600 mb-1">
-                    Selfie Check-Out (
-                    {previewLog.checkOutAt ? formatTimeID(previewLog.checkOutAt) : '-'})
-                  </p>
-                  <img
-                    src={previewLog.checkOutSelfie}
-                    alt="Selfie Check-Out"
-                    className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
-                  />
+              {previewLoading && !previewLog.checkInSelfie ? (
+                <div className="col-span-full py-12 text-center text-sm text-slate-400">
+                  Memuat foto selfie...
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 mb-1">
+                      Selfie Check-In ({formatTimeID(previewLog.checkInAt)})
+                    </p>
+                    {previewLog.checkInSelfie ? (
+                      <img
+                        src={previewLog.checkInSelfie}
+                        alt="Selfie Check-In"
+                        className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
+                      />
+                    ) : (
+                      <div className="flex w-full items-center justify-center rounded-xl border border-slate-200 bg-slate-50 aspect-video text-xs text-slate-400">
+                        Selfie tidak tersedia
+                      </div>
+                    )}
+                  </div>
+                  {previewLog.checkOutSelfie && (
+                    <div>
+                      <p className="text-xs font-medium text-slate-600 mb-1">
+                        Selfie Check-Out (
+                        {previewLog.checkOutAt ? formatTimeID(previewLog.checkOutAt) : '-'})
+                      </p>
+                      <img
+                        src={previewLog.checkOutSelfie}
+                        alt="Selfie Check-Out"
+                        className="w-full rounded-xl border border-slate-200 object-cover aspect-video"
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
             {previewLog.notes && (

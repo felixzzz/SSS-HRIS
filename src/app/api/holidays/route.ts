@@ -13,7 +13,9 @@ export async function GET() {
   try {
     await requireAuth();
     const holidays = await prisma.holiday.findMany({ orderBy: { date: 'asc' } });
-    return jsonOk(holidays);
+    const res = jsonOk(holidays);
+    res.headers.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    return res;
   } catch (err) {
     return handleApiError(err);
   }

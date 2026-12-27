@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
     const [total, rows] = await Promise.all([
       prisma.auditLog.count({ where }),
       prisma.auditLog.findMany({
+        relationLoadStrategy: 'join',
         where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * PAGE_SIZE,

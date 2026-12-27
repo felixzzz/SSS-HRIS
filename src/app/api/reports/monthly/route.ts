@@ -143,6 +143,7 @@ export async function GET(req: NextRequest) {
       holidays,
     ] = await Promise.all([
       prisma.employee.findMany({
+        relationLoadStrategy: 'join',
         where: employeeWhere,
         orderBy: { fullName: 'asc' },
         select: {
@@ -176,6 +177,7 @@ export async function GET(req: NextRequest) {
         },
       }),
       prisma.attendanceLog.findMany({
+        relationLoadStrategy: 'join',
         where: {
           workDate: { gte: bounds.startDbDate, lte: bounds.endDbDate },
           employee: employeeWhere,
@@ -198,6 +200,7 @@ export async function GET(req: NextRequest) {
         },
       }),
       prisma.shiftAssignment.findMany({
+        relationLoadStrategy: 'join',
         where: {
           shiftDate: { gte: bounds.startDbDate, lte: bounds.endDbDate },
           employee: employeeWhere,

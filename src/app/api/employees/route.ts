@@ -66,6 +66,7 @@ export async function GET(req: NextRequest) {
     const [total, employees] = await Promise.all([
       prisma.employee.count({ where: whereClause }),
       prisma.employee.findMany({
+        relationLoadStrategy: 'join',
         where: whereClause,
         orderBy: { fullName: 'asc' },
         skip: (page - 1) * pageSize,

@@ -16,7 +16,9 @@ export async function GET() {
       orderBy: { name: 'asc' },
       include: { _count: { select: { employees: true } } },
     });
-    return jsonOk(departments);
+    const res = jsonOk(departments);
+    res.headers.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    return res;
   } catch (err) {
     return handleApiError(err);
   }

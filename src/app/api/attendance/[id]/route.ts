@@ -17,6 +17,7 @@ export async function GET(
     const { id } = await context.params;
 
     const log = await prisma.attendanceLog.findUnique({
+      relationLoadStrategy: 'join',
       where: { id },
       include: {
         employee: {

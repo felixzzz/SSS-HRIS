@@ -98,6 +98,7 @@ export async function GET(req: NextRequest) {
         orderBy: [{ isDefault: 'desc' }, { startTime: 'asc' }],
       }),
       prisma.employee.findMany({
+        relationLoadStrategy: 'join',
         where: employeeWhere,
         orderBy: { fullName: 'asc' },
         select: {
@@ -110,6 +111,7 @@ export async function GET(req: NextRequest) {
         },
       }),
       prisma.shiftAssignment.findMany({
+        relationLoadStrategy: 'join',
         where: {
           shiftDate: { gte: startDbDate, lte: endDbDate },
           employee: employeeWhere,

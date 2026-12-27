@@ -27,7 +27,9 @@ export async function GET() {
       orderBy: { createdAt: 'asc' },
       include: { _count: { select: { employees: true } } },
     });
-    return jsonOk(schedules);
+    const res = jsonOk(schedules);
+    res.headers.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    return res;
   } catch (err) {
     return handleApiError(err);
   }

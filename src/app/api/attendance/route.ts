@@ -115,6 +115,7 @@ export async function GET(req: NextRequest) {
     const [total, logs] = await Promise.all([
       prisma.attendanceLog.count({ where }),
       prisma.attendanceLog.findMany({
+        relationLoadStrategy: 'join',
         where,
         orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
         skip: (page - 1) * pageSize,

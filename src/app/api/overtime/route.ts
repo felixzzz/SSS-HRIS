@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     }
 
     const requests = await prisma.overtimeRequest.findMany({
+      relationLoadStrategy: 'join',
       where,
       orderBy: [{ createdAt: 'desc' }],
       take: 150,

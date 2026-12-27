@@ -41,6 +41,7 @@ export async function GET() {
     ] = await Promise.all([
       prisma.employee.count({ where: empScope }),
       prisma.attendanceLog.findMany({
+        relationLoadStrategy: 'join',
         where: {
           workDate: today,
           employee: empScope,
@@ -87,6 +88,7 @@ export async function GET() {
       }),
       prisma.holiday.findUnique({ where: { date: today } }),
       prisma.department.findMany({
+        relationLoadStrategy: 'join',
         include: {
           employees: {
             where: empScope,
@@ -96,6 +98,7 @@ export async function GET() {
         orderBy: { name: 'asc' },
       }),
       prisma.payrollPeriod.findFirst({
+        relationLoadStrategy: 'join',
         orderBy: { startDate: 'desc' },
         include: { items: { select: { netSalary: true } } },
       }),
