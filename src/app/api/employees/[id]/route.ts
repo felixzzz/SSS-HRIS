@@ -158,3 +158,77 @@ export async function PATCH(
     return handleApiError(err);
   }
 }
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireAuth(['ADMIN']);
+    const { id } = await context.params;
+
+    const existing = await prisma.employee.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        nik: true,
+        fullName: true,
+        _count: {
+          select: {
+            attendanceLogs: true,
+            payrollItems: true,
+            overtimeRequests: true,
+            leaveRequests: true,
+            correctionRequests: true,
+            subordinates: true,
+            reviewedOvertimes: true,
+            reviewedLeaves: true,
+            reviewedCorrections: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      return jsonError('Karyawan tidak ditemukan', 404);
+    }
+
+    if (existing.userId === session.userId) {
+      return jsonError('Anda tidak dapat menghapus akun Anda sendiri', 400);
+    }
+
+    const c = existing._count;
+    const blockers: string[] = [];
+    if (c.attendanceLogs > 0) blockers.push(`${c.attendanceLogs} absensi`);
+    if (c.payrollItems > 0) blockers.push(`${c.payrollItems} payroll`);
+    if (c.overtimeRequests > 0) blockers.push(`${c.overtimeRequests} lembur`);
+    if (c.leaveRequests > 0) blockers.push(`${c.leaveRequests} cuti/izin`);
+    if (c.correctionRequests > 0) blockers.push(`${c.correctionRequests} koreksi`);
+    if (c.subordinates > 0) blockers.push(`${c.subordinates} bawahan`);
+    if (c.reviewedOvertimes + c.reviewedLeaves + c.reviewedCorrections > 0) {
+      blockers.push('riwayat approval/reviewer');
+    }
+
+    if (blockers.length > 0) {
+      return jsonError(
+        `Tidak dapat menghapus permanen "${existing.fullName}" karena sudah memiliki data (${blockers.join(', ')}). Gunakan Edit → nonaktifkan akun / ubah status ke RESIGNED agar histori tetap aman.`,
+        409
+      );
+    }
+
+    await prisma.user.delete({ where: { id: existing.userId } });
+
+    await recordAuditLog({
+      actorUserId: session.userId,
+      action: 'EMPLOYEE_DELETED',
+      entityType: 'Employee',
+      entityId: existing.id,
+      metadata: { nik: existing.nik, fullName: existing.fullName },
+    });
+
+    return jsonOk({ deleted: true, id: existing.id });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

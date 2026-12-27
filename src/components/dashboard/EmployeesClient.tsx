@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatIDR } from '@/lib/format';
 
 interface EmployeeRow {
@@ -45,6 +45,9 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [alertMsg, setAlertMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
   const [form, setForm] = useState({
     email: '',
@@ -244,8 +247,51 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
     loadAll();
   }
 
+  async function handleDeleteEmployee(emp: EmployeeRow) {
+    setAlertMsg(null);
+    if (
+      !window.confirm(
+        `Hapus permanen karyawan "${emp.fullName}" (${emp.nik})?\n\nCatatan: Penghapusan permanen hanya diizinkan jika karyawan belum memiliki histori absensi, lembur, cuti, atau payroll.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/employees/${emp.id}`, { method: 'DELETE' });
+    const j = await res.json();
+    if (!res.ok || !j.ok) {
+      setAlertMsg({
+        type: 'err',
+        text: j.error ?? 'Gagal menghapus karyawan',
+      });
+      return;
+    }
+    setAlertMsg({
+      type: 'ok',
+      text: `Karyawan "${emp.fullName}" (${emp.nik}) berhasil dihapus permanen.`,
+    });
+    loadAll();
+  }
+
   return (
     <div className="space-y-6">
+      {alertMsg && (
+        <div
+          className={`flex items-start justify-between gap-2 rounded-xl border px-4 py-3 text-sm ${
+            alertMsg.type === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          <span>{alertMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setAlertMsg(null)}
+            className="shrink-0 rounded p-0.5 hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Database Karyawan</h1>
@@ -354,33 +400,46 @@ export function EmployeesClient({ isAdmin }: { isAdmin: boolean }) {
                     {formatIDR(emp.overtimeHourlyRate)}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-1">
+                    {emp.employmentStatus === 'RESIGNED' ? (
+                      <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+                        RESIGNED
+                      </span>
+                    ) : !emp.user.isActive ? (
+                      <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        NONAKTIF
+                      </span>
+                    ) : (
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          emp.employmentStatus === 'RESIGNED'
-                            ? 'bg-rose-100 text-rose-700'
+                          emp.employmentStatus === 'PROBATION'
+                            ? 'bg-amber-100 text-amber-700'
                             : 'bg-emerald-100 text-emerald-700'
                         }`}
                       >
                         {emp.employmentStatus}
                       </span>
-                      {!emp.user.isActive && (
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                          NONAKTIF
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </td>
                   {isAdmin && (
                     <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(emp)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(emp)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEmployee(emp)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                          title="Hapus permanen (hanya jika belum ada histori)"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
